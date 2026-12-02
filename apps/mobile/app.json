@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "ASMS Farmer",
+    "slug": "asms-farmer",
+    "scheme": "asms",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#123f2e"
+    },
+    "android": {
+      "package": "ng.gov.asms.farmer",
+      "adaptiveIcon": {
+        "backgroundColor": "#123f2e"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "ng.gov.asms.farmer",
+      "supportsTablet": true
+    }
+  }
+}
