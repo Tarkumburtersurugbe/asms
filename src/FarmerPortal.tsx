@@ -13,7 +13,7 @@ import {
   Sprout,
   UserRound,
 } from "lucide-react";
-import type { Application, Beneficiary, Farmer, Programme } from "./data";
+import type { Application, Beneficiary, Farmer, Notification, Programme } from "./data";
 import type { AuthUser } from "./auth";
 import { apiRequest, isAuthUser } from "./auth";
 
@@ -59,6 +59,7 @@ type FarmerDashboardData = {
   applications: Application[];
   programmes: Programme[];
   beneficiaries: Beneficiary[];
+  notifications: Notification[];
 };
 
 export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
@@ -142,7 +143,16 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
   if (loading) return <div className="portal-loading" role="status">Loading your secure farmer dashboard...</div>;
   if (loadError || !dashboard) return <div className="portal-loading portal-load-error" role="alert"><strong>Dashboard unavailable</strong><span>{loadError || "Your farmer profile could not be loaded."}</span><button onClick={() => void loadDashboard()}>Try again</button></div>;
 
-  const { farmer, applications, programmes, beneficiaries } = dashboard;
+  const { farmer, applications, programmes, beneficiaries, notifications = [] } = dashboard;
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+
+  const markNotifRead = async (id: string) => {
+    try {
+      await apiRequest(`/api/farmer/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" });
+      setDashboard((d) => d ? { ...d, notifications: d.notifications.map((n) => n.id === id ? { ...n, read: true } : n) } : d);
+    } catch {}
+  };
+
   const openPage = (next: PortalPage) => {
     setPage(next);
     setNotice("");
@@ -159,7 +169,10 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
           {portalNavigation.map(({ page: target, icon: Icon }) => (
             <button key={target} className={page === target ? "portal-nav-item active" : "portal-nav-item"} onClick={() => openPage(target)}>
               <Icon size={16} /><span>{target}</span>
-              {target === "My applications" && applications.length > 0 && <span className="portal-nav-count">{applications.length}</span>}
+              {target === "My applications" && applications.filter((a) => ["Under Review", "Submitted"].includes(a.stage)).length > 0 && (
+                <span className="portal-nav-count">{applications.filter((a) => ["Under Review", "Submitted"].includes(a.stage)).length}</span>
+              )}
+              {target === "Notifications" && unreadNotifCount > 0 && <span className="portal-nav-count">{unreadNotifCount}</span>}
             </button>
           ))}
         </nav>
@@ -172,13 +185,12 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
       </header>
 
       <main className="portal-main">
-        <div className="portal-demo-note"><ShieldCheck size={15} /><span>Your account and farmer records are protected by ASMS. Government data integration and SMS notifications are not configured.</span></div>
         {notice && <div className="portal-feedback" role="status"><CheckCircle2 size={17} />{notice}</div>}
         {page === "Dashboard" && <FarmerOverview farmer={farmer} applications={applications} programmes={programmes} benefits={beneficiaries} onNavigate={openPage} onApply={apply} />}
         {page === "Programmes" && <ProgrammePage farmer={farmer} programmes={programmes} applications={applications} onApply={apply} />}
-        {page === "My applications" && <ApplicationsPage applications={applications} />}
+        {page === "My applications" && <ApplicationsPage applications={applications} onRefresh={() => void loadDashboard()} />}
         {page === "My farm" && <FarmPage farmer={farmer} onSave={updateFarmer} />}
-        {page === "Notifications" && <NotificationsPage farmer={farmer} applications={applications} />}
+        {page === "Notifications" && <NotificationsPage notifications={notifications} onRead={markNotifRead} />}
       </main>
       <footer className="portal-footer"><span>ASMS · Ushongo Local Government Area</span></footer>
     </div>
@@ -232,7 +244,6 @@ function WelcomePanel({ onModeChange }: {
         <button className="portal-primary-action" onClick={() => onModeChange("sign-in")}><span><strong>Sign in</strong><small>Use your email or Farmer ID and password</small></span><ArrowRight size={18} /></button>
         <button className="portal-secondary-action" onClick={() => onModeChange("register")}><span><strong>Create a farmer profile</strong><small>Register your details and farm information</small></span><ArrowRight size={18} /></button>
       </div>
-      <p className="portal-preview-disclaimer">Account access is verified by the ASMS server. Your profile is only available after you sign in.</p>
     </>
   );
 }
@@ -272,7 +283,6 @@ function SignInForm({ onSignedIn, onModeChange }: {
         <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Signing in..." : "Continue to my portal"} <ArrowRight size={16} /></button>
       </form>
       <p className="portal-form-switch">New to ASMS? <button onClick={() => onModeChange("register")}>Create a farmer profile</button></p>
-      <p className="portal-preview-disclaimer">Your email or Farmer ID and password are checked by the ASMS server.</p>
     </>
   );
 }
@@ -348,7 +358,7 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
         <label>Create password<input type="password" autoComplete="new-password" minLength={6} maxLength={8} value={form.password} onChange={(event) => update("password", event.target.value)} /><small>Use 6 to 8 characters.</small></label>
         <label>Confirm password<input type="password" autoComplete="new-password" value={form.confirmPassword} onChange={(event) => update("confirmPassword", event.target.value)} /></label>
         {error && <div className="portal-form-error" role="alert">{error}</div>}
-        <div className="portal-form-note"><ShieldCheck size={15} /><span>Your profile starts as <strong>Not verified</strong>. Verification is completed by an authorized officer. Do not enter a NIN in this preview.</span></div>
+        <div className="portal-form-note"><ShieldCheck size={15} /><span>Your profile starts as <strong>Not verified</strong>. Verification is completed by an authorized officer. NIN capture requires an authorized verification process and is not enabled.</span></div>
         <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Creating profile..." : "Create farmer profile"} <ArrowRight size={16} /></button>
       </form>
       <p className="portal-form-switch">Already registered? <button onClick={() => onModeChange("sign-in")}>Sign in</button></p>
@@ -426,13 +436,31 @@ function ProgrammePage({ farmer, programmes, applications, onApply }: {
   );
 }
 
-function ApplicationsPage({ applications }: { applications: Application[] }) {
+function ApplicationsPage({ applications, onRefresh }: { applications: Application[]; onRefresh: () => void }) {
+  const pending = applications.filter((a) => ["Submitted", "Under Review", "Officer review", "Awaiting decision"].includes(a.stage));
+  const decided = applications.filter((a) => !["Submitted", "Under Review", "Officer review", "Awaiting decision"].includes(a.stage));
   return (
     <>
-      <PageHeading eyebrow="APPLICATION TRACKING" title="My applications" description="Follow your requests from submission through staff review and final decision." />
+      <PageHeading
+        eyebrow="APPLICATION TRACKING"
+        title="My applications"
+        description="Follow your requests from submission through staff review and final decision."
+        action={<button className="portal-action-button" onClick={onRefresh}>Refresh status</button>}
+      />
+
+      {pending.length > 0 && (
+        <section className="portal-section-card portal-table-card">
+          <div className="portal-section-heading"><div><span className="portal-eyebrow">IN PROGRESS</span><h2>{pending.length} pending</h2></div></div>
+          {pending.map((application) => <ApplicationRow key={application.reference} application={application} detailed />)}
+        </section>
+      )}
+
       <section className="portal-section-card portal-table-card">
-        <div className="portal-section-heading"><div><span className="portal-eyebrow">APPLICATION HISTORY</span><h2>{applications.length} record{applications.length === 1 ? "" : "s"}</h2></div></div>
-        {applications.length === 0 ? <EmptyMessage icon={<ClipboardList size={20} />} title="No applications yet" text="Applications you submit will be listed here." /> : applications.map((application) => <ApplicationRow key={application.reference} application={application} detailed />)}
+        <div className="portal-section-heading"><div><span className="portal-eyebrow">ALL APPLICATIONS</span><h2>{applications.length} record{applications.length === 1 ? "" : "s"}</h2></div></div>
+        {applications.length === 0
+          ? <EmptyMessage icon={<ClipboardList size={20} />} title="No applications yet" text="Applications you submit will appear here." />
+          : decided.map((application) => <ApplicationRow key={application.reference} application={application} detailed />)
+        }
       </section>
     </>
   );
@@ -524,16 +552,45 @@ function FarmPage({ farmer, onSave }: {
   );
 }
 
-function NotificationsPage({ farmer, applications }: { farmer: Farmer; applications: Application[] }) {
-  const notifications = [
-    { title: `Your farmer profile is ${farmer.verification.toLowerCase()}`, text: `Farmer ID ${farmer.id} · ${farmer.community}, Ushongo`, icon: <ShieldCheck size={17} />, status: farmer.verification },
-    ...applications.map((application) => ({ title: notificationTitle(application.stage), text: `${application.programme} · ${application.reference}`, icon: <Bell size={17} />, status: farmerStatus(application.stage) })),
-  ];
+function NotificationsPage({ notifications, onRead }: {
+  notifications: Notification[];
+  onRead: (id: string) => void;
+}) {
+  const unread = notifications.filter((n) => !n.read);
+  const read = notifications.filter((n) => n.read);
   return (
     <>
-      <PageHeading eyebrow="ACCOUNT UPDATES" title="Notifications" description="Important updates about verification and your applications." />
+      <PageHeading eyebrow="ACCOUNT UPDATES" title="Notifications" description="Updates about your applications and account from ASMS staff." />
+
+      {unread.length > 0 && (
+        <section className="portal-section-card portal-notification-list">
+          <div className="portal-section-heading"><div><span className="portal-eyebrow">UNREAD</span><h2>{unread.length} new</h2></div></div>
+          {unread.map((n) => (
+            <div key={n.id} className="portal-notification portal-notif-unread">
+              <span className={`portal-programme-icon notif-${n.type}`}>
+                {n.type === "success" ? <CheckCircle2 size={17} /> : n.type === "warning" ? <CircleHelp size={17} /> : <Bell size={17} />}
+              </span>
+              <div><strong>{n.title}</strong><small>{n.message}</small><span className="portal-notif-time">{n.createdAt}</span></div>
+              <button className="portal-text-button" onClick={() => onRead(n.id)}>Dismiss</button>
+            </div>
+          ))}
+        </section>
+      )}
+
       <section className="portal-section-card portal-notification-list">
-        {notifications.map((notification, index) => <div className="portal-notification" key={`${notification.text}-${index}`}><span className="portal-programme-icon">{notification.icon}</span><div><strong>{notification.title}</strong><small>{notification.text}</small></div><StatusBadge value={notification.status} /></div>)}
+        <div className="portal-section-heading"><div><span className="portal-eyebrow">ALL NOTIFICATIONS</span><h2>{notifications.length} total</h2></div></div>
+        {notifications.length === 0
+          ? <EmptyMessage icon={<Bell size={20} />} title="No notifications yet" text="Updates from ASMS staff will appear here." />
+          : read.map((n) => (
+              <div key={n.id} className="portal-notification">
+                <span className={`portal-programme-icon notif-${n.type}`}>
+                  {n.type === "success" ? <CheckCircle2 size={17} /> : n.type === "warning" ? <CircleHelp size={17} /> : <Bell size={17} />}
+                </span>
+                <div><strong>{n.title}</strong><small>{n.message}</small><span className="portal-notif-time">{n.createdAt}</span></div>
+                <StatusBadge value={n.type === "success" ? "Approved" : n.type === "warning" ? "Attention" : "Info"} />
+              </div>
+            ))
+        }
       </section>
     </>
   );
@@ -550,11 +607,22 @@ function Metric({ title, value, icon, detail, tone }: {
 }
 
 function ApplicationRow({ application, detailed = false }: { application: Application; detailed?: boolean }) {
-  return <div className={detailed ? "portal-application-row detailed" : "portal-application-row"}>
-    <span className="portal-programme-icon"><FileText size={17} /></span>
-    <div className="portal-application-copy"><strong>{application.programme}</strong><small>{application.reference} <i /> Submitted {application.submitted}</small></div>
-    <StatusBadge value={farmerStatus(application.stage)} />
-  </div>;
+  const status = farmerStatus(application.stage);
+  return (
+    <div className={detailed ? "portal-application-row detailed" : "portal-application-row"}>
+      <span className="portal-programme-icon"><FileText size={17} /></span>
+      <div className="portal-application-copy">
+        <strong>{application.programme}</strong>
+        <small>{application.reference} <i /> Submitted {application.submitted}</small>
+        {application.decisionReason && (
+          <span className="portal-decision-reason">
+            {application.stage === "Approved" ? "✓" : "→"} {application.decisionReason}
+          </span>
+        )}
+      </div>
+      <StatusBadge value={status} />
+    </div>
+  );
 }
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
@@ -579,17 +647,15 @@ function StatusBadge({ value }: { value: string }) {
 }
 
 function farmerStatus(stage: Application["stage"]): string {
-  if (stage === "Officer review") return "Under review";
-  if (stage === "Awaiting decision") return "Awaiting LGA decision";
-  if (stage === "Returned") return "Returned for correction";
-  return "Approved";
-}
-
-function notificationTitle(stage: Application["stage"]): string {
-  if (stage === "Officer review") return "Your application is under officer review";
-  if (stage === "Awaiting decision") return "Your application is awaiting an LGA decision";
-  if (stage === "Returned") return "Your application was returned for correction";
-  return "Your application was approved";
+  if (stage === "Submitted") return "Submitted";
+  if (stage === "Under Review" || stage === "Officer review") return "Under review";
+  if (stage === "Awaiting decision") return "Awaiting decision";
+  if (stage === "Approved") return "Approved";
+  if (stage === "Rejected") return "Not approved";
+  if (stage === "Waitlisted") return "Waitlisted";
+  if (stage === "Withdrawn") return "Withdrawn";
+  if (stage === "Returned for Correction" || stage === "Returned") return "Returned for correction";
+  return stage;
 }
 
 function normalizePhone(phone: string): string {

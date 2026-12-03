@@ -47,7 +47,7 @@ db.exec(`
     reference TEXT PRIMARY KEY,
     farmer_id TEXT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
     programme TEXT NOT NULL,
-    stage TEXT NOT NULL CHECK (stage IN ('Officer review', 'Awaiting decision', 'Approved', 'Returned')),
+    stage TEXT NOT NULL CHECK (stage IN ('Draft','Submitted','Under Review','Returned for Correction','Approved','Rejected','Waitlisted','Withdrawn','Officer review','Awaiting decision','Returned')),
     submitted TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS applications_farmer_idx ON applications(farmer_id);
@@ -59,6 +59,23 @@ try {
   db.close();
   throw new Error(`Unable to secure the ASMS database file at ${databasePath}.`, { cause: error });
 }
+
+// Migrate applications stage column to support new PRD statuses
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applications_new (
+      reference TEXT PRIMARY KEY,
+      farmer_id TEXT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+      programme TEXT NOT NULL,
+      stage TEXT NOT NULL CHECK (stage IN ('Draft','Submitted','Under Review','Returned for Correction','Approved','Rejected','Waitlisted','Withdrawn','Officer review','Awaiting decision','Returned')),
+      submitted TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO applications_new SELECT * FROM applications;
+    DROP TABLE IF EXISTS applications;
+    ALTER TABLE applications_new RENAME TO applications;
+    CREATE INDEX IF NOT EXISTS applications_farmer_idx ON applications(farmer_id);
+  `);
+} catch (_e) { /* table already migrated */ }
 
 export function getFarmer(farmerId) {
   const row = db.prepare(`

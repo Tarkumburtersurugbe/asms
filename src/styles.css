@@ -501,7 +501,7 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   .portal-form-row { grid-template-columns: 1fr; gap: 12px; }.portal-registration-form { max-height: none; overflow: visible; }
 }
 
-/* Staff workspace */
+
 .app-shell {
   --green: #246b45;
   --deep-green: #153b2b;
@@ -843,3 +843,73 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   .auth-card h1 { font-size: 26px; }
   .auth-footer { bottom: 17px; font-size: 10px; }
 }
+
+
+.mini-progress { background: var(--border); border-radius: 3px; height: 4px; margin: 4px 0 2px; overflow: hidden; width: 100%; }
+.mini-progress-fill { background: var(--accent); border-radius: 3px; height: 100%; transition: width .3s; }
+.muted-text { color: var(--muted); font-size: 11px; }
+
+
+.priority-badge { border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; text-transform: uppercase; }
+.priority-low    { background: #e8f5e9; color: #2e7d32; }
+.priority-medium { background: #fff8e1; color: #f57f17; }
+.priority-high   { background: #fce4ec; color: #c62828; }
+.priority-critical { background: #b71c1c; color: #fff; }
+.nav-count-alert { background: #ef4444; }
+
+
+.notif-list { display: flex; flex-direction: column; }
+.notif-item { align-items: flex-start; border-bottom: 1px solid var(--border); display: flex; gap: 14px; padding: 14px 20px; }
+.notif-item:last-child { border-bottom: none; }
+.notif-unread { background: rgba(var(--accent-rgb, 59,130,246), .04); }
+.notif-icon { align-items: center; border-radius: 8px; display: flex; flex-shrink: 0; height: 32px; justify-content: center; width: 32px; }
+.notif-info    { background: #eff6ff; color: #3b82f6; }
+.notif-success { background: #f0fdf4; color: #16a34a; }
+.notif-warning { background: #fffbeb; color: #d97706; }
+.notif-action  { background: #faf5ff; color: #7c3aed; }
+.notif-body { flex: 1; }
+.notif-body strong { display: block; font-size: 13px; margin-bottom: 2px; }
+.notif-body span { color: var(--muted); display: block; font-size: 12px; line-height: 1.4; }
+.notif-body small { color: var(--muted); font-size: 11px; margin-top: 4px; display: block; }
+.notif-dot { background: #ef4444; border-radius: 50%; display: inline-block; height: 7px; margin-left: 2px; vertical-align: top; width: 7px; }
+
+
+.action-code { background: var(--surface-alt, #f8fafc); border: 1px solid var(--border); border-radius: 4px; color: var(--accent); font-family: ui-monospace, monospace; font-size: 11px; padding: 2px 6px; }
+
+
+.data-loading { align-items: center; display: flex; gap: 10px; color: var(--muted); padding: 48px 0; justify-content: center; }
+.data-loading .spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.load-error-banner { align-items: center; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; display: flex; font-size: 13px; gap: 10px; margin-bottom: 16px; padding: 10px 14px; }
+.load-error-banner button { background: none; border: 1px solid #fca5a5; border-radius: 5px; color: #991b1b; cursor: pointer; font-size: 12px; margin-left: auto; padding: 4px 10px; }
+
+
+.quick-access-item { align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); cursor: pointer; display: flex; font-size: 13px; justify-content: space-between; padding: 10px 14px; transition: background .15s, border-color .15s; width: 100%; }
+.quick-access-item:hover { background: var(--surface-hover, #f8fafc); border-color: var(--accent); }
+
+
+.waitlist-button { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 5px; color: #15803d; cursor: pointer; font-size: 11px; padding: 4px 10px; white-space: nowrap; }
+.waitlist-button:hover { background: #dcfce7; }
+
+/* ── Decision modal variants ─────────────────────────────────────────────── */
+.decision-approve { background: #dcfce7; color: #16a34a; }
+.decision-reject  { background: #fee2e2; color: #dc2626; }
+.decision-return  { background: #fef9c3; color: #ca8a04; }
+.button.btn-danger,.btn-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+.button.btn-danger:hover { background: #b91c1c; }
+
+/* ── Delete row button ───────────────────────────────────────────────────── */
+.btn-delete-row { background: none; border: 1px solid #fca5a5; border-radius: 5px; color: #dc2626; cursor: pointer; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 7px; transition: background .15s; }
+.btn-delete-row:hover { background: #fee2e2; }
+
+/* ── Farmer portal decision reason ──────────────────────────────────────── */
+.portal-decision-reason { color: #15803d; display: block; font-size: 11px; margin-top: 3px; }
+.portal-application-row.detailed .portal-decision-reason { font-size: 12px; }
+
+/* ── Farmer portal notification time ────────────────────────────────────── */
+.portal-notif-time { color: var(--portal-muted, #9ca3af); display: block; font-size: 10px; margin-top: 2px; }
+.portal-notif-unread { background: rgba(59,130,246,.05); border-left: 3px solid #3b82f6; }
+.notif-success { color: #16a34a; }
+.notif-warning { color: #d97706; }
+.notif-info    { color: #3b82f6; }
+.notif-action  { color: #7c3aed; }

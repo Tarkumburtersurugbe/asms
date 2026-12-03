@@ -1,0 +1,801 @@
+// ASMS — Agricultural Subsidy Management System
+// Prisma schema targeting Supabase PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── ENUMS ───────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  SUPER_ADMIN
+  STATE_ADMIN
+  LGA_ADMIN
+  OFFICER
+  AUDITOR
+  INVESTIGATOR
+  FARMER
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_ACTIVATION
+}
+
+enum VerificationStatus {
+  NOT_VERIFIED
+  PENDING
+  PARTIALLY_VERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum ProgrammeStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PUBLISHED
+  ACTIVE
+  SUSPENDED
+  COMPLETED
+  CANCELLED
+}
+
+enum SubsidyCategory {
+  FERTILIZER
+  IMPROVED_SEEDS
+  EQUIPMENT
+  FINANCIAL_SUPPORT
+  OTHER
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  VERIFICATION_REQUIRED
+  RECOMMENDED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  RETURNED
+}
+
+enum BeneficiaryStatus {
+  ACTIVE
+  SUSPENDED
+  EXHAUSTED
+}
+
+enum DistributionStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  PARTIALLY_COMPLETED
+  CANCELLED
+  UNDER_INVESTIGATION
+}
+
+enum DistributionConfirmation {
+  PENDING
+  CONFIRMED
+  DISPUTED
+}
+
+enum ComplaintStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ASSIGNED
+  INVESTIGATING
+  RESOLVED
+  ESCALATED
+  CLOSED
+}
+
+enum ComplaintCategory {
+  MISSING_SUBSIDY
+  UNFAIR_SELECTION
+  OFFICER_MISCONDUCT
+  FRAUD_ALLEGATION
+  INCORRECT_RECORDS
+  DISTRIBUTION_PROBLEM
+  OTHER
+}
+
+enum NotificationChannel {
+  IN_APP
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
+enum BlockchainTxStatus {
+  PENDING
+  SUBMITTED
+  CONFIRMING
+  CONFIRMED
+  FAILED
+  RETRY_REQUIRED
+  REORG_REVIEW
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  APPROVE
+  REJECT
+  VERIFY
+  PUBLISH
+  SUSPEND
+  ESCALATE
+  PASSWORD_CHANGE
+}
+
+// ─── GEOGRAPHY ───────────────────────────────────────────────────────────────
+
+model State {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  code      String   @unique
+  zone      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lgas      Lga[]
+  users     User[]
+  programmes Programme[]
+
+  @@map("states")
+}
+
+model Lga {
+  id        String   @id @default(uuid())
+  stateId   String
+  name      String
+  code      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  state           State             @relation(fields: [stateId], references: [id])
+  communities     Community[]
+  users           User[]
+  programmes      LgaProgramme[]
+  allocations     LgaAllocation[]
+  staffAssignments StaffAssignment[]
+
+  @@unique([stateId, code])
+  @@map("lgas")
+}
+
+model Community {
+  id        String   @id @default(uuid())
+  lgaId     String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lga     Lga      @relation(fields: [lgaId], references: [id])
+  farmers Farmer[]
+
+  @@unique([lgaId, name])
+  @@map("communities")
+}
+
+// ─── USERS & AUTH ────────────────────────────────────────────────────────────
+
+model User {
+  id                 String        @id @default(uuid())
+  email              String        @unique
+  passwordHash       String
+  firstName          String?
+  lastName           String?
+  phone              String?       @unique
+  role               UserRole
+  status             AccountStatus @default(PENDING_ACTIVATION)
+  isActive           Boolean       @default(true)
+  mustChangePassword Boolean       @default(true)
+  stateId            String?
+  lgaId              String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  lastLoginAt        DateTime?
+
+  state            State?            @relation(fields: [stateId], references: [id])
+  lga              Lga?              @relation(fields: [lgaId], references: [id])
+  farmer           Farmer?
+  sessions         Session[]
+  staffAssignments StaffAssignment[]
+  auditLogs        AuditLog[]        @relation("ActorAuditLogs")
+  notifications    Notification[]
+  verifications    FarmerVerification[] @relation("VerifyingOfficer")
+  applicationReviews ApplicationReview[]
+  applicationDecisions ApplicationDecision[]
+  distributionRecords  DistributionRecord[] @relation("RecordingOfficer")
+  complaintAssignments ComplaintAssignment[]
+  complaintActions     ComplaintAction[]
+  blockchainTxSubmissions BlockchainTransaction[] @relation("SubmittedBy")
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model StaffAssignment {
+  id         String   @id @default(uuid())
+  userId     String
+  lgaId      String
+  assignedAt DateTime @default(now())
+  assignedBy String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lga  Lga  @relation(fields: [lgaId], references: [id])
+
+  @@unique([userId, lgaId])
+  @@map("staff_assignments")
+}
+
+// ─── FARMERS ─────────────────────────────────────────────────────────────────
+
+model Farmer {
+  id               String             @id // e.g. ASMS-USH-000001
+  userId           String             @unique
+  communityId      String?
+  name             String
+  phone            String             @unique
+  phoneNormalized  String             @unique
+  dateOfBirth      DateTime?
+  gender           String?
+  communityName    String
+  lgaName          String
+  stateName        String
+  farmingExperience Int?
+  verificationStatus VerificationStatus @default(NOT_VERIFIED)
+  joinedAt         DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community     Community?           @relation(fields: [communityId], references: [id])
+  farms         Farm[]
+  documents     FarmerDocument[]
+  verifications FarmerVerification[]
+  applications  Application[]
+  beneficiaries Beneficiary[]
+  complaints    Complaint[]
+  notifications Notification[]
+
+  @@index([communityId])
+  @@index([verificationStatus])
+  @@map("farmers")
+}
+
+model Farm {
+  id               String             @id @default(uuid())
+  farmerId         String
+  name             String?
+  communityName    String
+  lgaName          String
+  stateName        String
+  latitude         Decimal?           @db.Decimal(9, 6)
+  longitude        Decimal?           @db.Decimal(9, 6)
+  sizeHectares     Decimal            @db.Decimal(10, 4)
+  landOwnership    String?
+  farmingType      String
+  crops            String[]
+  verificationStatus VerificationStatus @default(NOT_VERIFIED)
+  registeredAt     DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId])
+  @@map("farms")
+}
+
+model FarmerDocument {
+  id           String   @id @default(uuid())
+  farmerId     String
+  documentType String
+  storagePath  String
+  uploadedAt   DateTime @default(now())
+
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId])
+  @@map("farmer_documents")
+}
+
+model FarmerVerification {
+  id              String             @id @default(uuid())
+  farmerId        String
+  officerId       String
+  verificationType String
+  status          VerificationStatus
+  evidenceRefs    String[]
+  notes           String?
+  rejectionReason String?
+  verifiedAt      DateTime           @default(now())
+
+  farmer  Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  officer User   @relation("VerifyingOfficer", fields: [officerId], references: [id])
+
+  @@index([farmerId])
+  @@map("farmer_verifications")
+}
+
+// ─── PROGRAMMES ──────────────────────────────────────────────────────────────
+
+model Programme {
+  id               String          @id @default(uuid())
+  stateId          String
+  name             String
+  description      String
+  category         SubsidyCategory
+  startDate        DateTime
+  closingDate      DateTime
+  eligibilityCriteria Json?
+  beneficiaryLimit Int?
+  status           ProgrammeStatus @default(DRAFT)
+  createdBy        String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  state        State          @relation(fields: [stateId], references: [id])
+  lgaLinks     LgaProgramme[]
+  subsidyItems SubsidyItem[]
+  applications Application[]
+  budgets      Budget[]
+  distributions DistributionBatch[]
+  blockchainAnchors BlockchainAnchor[]
+
+  @@index([status])
+  @@index([stateId])
+  @@map("programmes")
+}
+
+model LgaProgramme {
+  id          String   @id @default(uuid())
+  programmeId String
+  lgaId       String
+  createdAt   DateTime @default(now())
+
+  programme Programme @relation(fields: [programmeId], references: [id])
+  lga       Lga       @relation(fields: [lgaId], references: [id])
+
+  @@unique([programmeId, lgaId])
+  @@map("lga_programmes")
+}
+
+model SubsidyItem {
+  id          String          @id @default(uuid())
+  programmeId String
+  name        String
+  category    SubsidyCategory
+  unit        String
+  quantityPerBeneficiary Decimal @db.Decimal(10, 4)
+  createdAt   DateTime        @default(now())
+
+  programme     Programme       @relation(fields: [programmeId], references: [id])
+  distributions DistributionRecord[]
+
+  @@index([programmeId])
+  @@map("subsidy_items")
+}
+
+// ─── APPLICATIONS & APPROVALS ────────────────────────────────────────────────
+
+model Application {
+  id           String            @id @default(uuid())
+  reference    String            @unique // e.g. APP-2026-0001
+  farmerId     String
+  programmeId  String
+  status       ApplicationStatus @default(DRAFT)
+  notes        String?
+  submittedAt  DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  farmer      Farmer              @relation(fields: [farmerId], references: [id])
+  programme   Programme           @relation(fields: [programmeId], references: [id])
+  reviews     ApplicationReview[]
+  decision    ApplicationDecision?
+  statusHistory ApplicationStatusHistory[]
+  beneficiary Beneficiary?
+
+  @@unique([farmerId, programmeId])
+  @@index([status])
+  @@index([farmerId])
+  @@map("applications")
+}
+
+model ApplicationReview {
+  id            String   @id @default(uuid())
+  applicationId String
+  reviewerId    String
+  recommendation String
+  notes         String?
+  reviewedAt    DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+  reviewer    User        @relation(fields: [reviewerId], references: [id])
+
+  @@index([applicationId])
+  @@map("application_reviews")
+}
+
+model ApplicationDecision {
+  id            String            @id @default(uuid())
+  applicationId String            @unique
+  deciderId     String
+  decision      ApplicationStatus
+  reason        String?
+  decidedAt     DateTime          @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+  decider     User        @relation(fields: [deciderId], references: [id])
+  blockchainAnchors BlockchainAnchor[]
+
+  @@map("application_decisions")
+}
+
+model ApplicationStatusHistory {
+  id            String            @id @default(uuid())
+  applicationId String
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  changedBy     String
+  reason        String?
+  changedAt     DateTime          @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+
+  @@index([applicationId])
+  @@map("application_status_history")
+}
+
+// ─── BENEFICIARIES ───────────────────────────────────────────────────────────
+
+model Beneficiary {
+  id            String            @id @default(uuid())
+  farmerId      String
+  programmeId   String
+  applicationId String            @unique
+  status        BeneficiaryStatus @default(ACTIVE)
+  approvedAt    DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  farmer      Farmer      @relation(fields: [farmerId], references: [id])
+  application Application @relation(fields: [applicationId], references: [id])
+  distributions DistributionRecord[]
+
+  @@unique([farmerId, programmeId])
+  @@index([programmeId])
+  @@map("beneficiaries")
+}
+
+// ─── BUDGETS & ALLOCATIONS ───────────────────────────────────────────────────
+
+model Budget {
+  id               String   @id @default(uuid())
+  programmeId      String
+  totalAmountKobo  BigInt   // stored in kobo (smallest unit) to avoid float
+  currency         String   @default("NGN")
+  financialYear    Int
+  approvingAuthority String
+  approvedAt       DateTime?
+  status           String   @default("DRAFT")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  programme   Programme       @relation(fields: [programmeId], references: [id])
+  allocations LgaAllocation[]
+
+  @@index([programmeId])
+  @@map("budgets")
+}
+
+model LgaAllocation {
+  id             String   @id @default(uuid())
+  budgetId       String
+  lgaId          String
+  amountKobo     BigInt
+  approvalRef    String?
+  status         String   @default("PROPOSED")
+  allocatedAt    DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  budget Budget @relation(fields: [budgetId], references: [id])
+  lga    Lga    @relation(fields: [lgaId], references: [id])
+  blockchainAnchors BlockchainAnchor[]
+
+  @@unique([budgetId, lgaId])
+  @@index([lgaId])
+  @@map("lga_allocations")
+}
+
+// ─── DISTRIBUTION ─────────────────────────────────────────────────────────────
+
+model DistributionBatch {
+  id          String             @id @default(uuid())
+  programmeId String
+  name        String
+  location    String
+  scheduledAt DateTime?
+  status      DistributionStatus @default(PLANNED)
+  createdBy   String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  programme   Programme            @relation(fields: [programmeId], references: [id])
+  records     DistributionRecord[]
+  blockchainAnchors BlockchainAnchor[]
+
+  @@index([programmeId])
+  @@map("distribution_batches")
+}
+
+model DistributionRecord {
+  id               String                   @id @default(uuid())
+  batchId          String
+  beneficiaryId    String
+  subsidyItemId    String
+  quantity         Decimal                  @db.Decimal(10, 4)
+  unit             String
+  distributedAt    DateTime                 @default(now())
+  officerId        String
+  confirmationStatus DistributionConfirmation @default(PENDING)
+  evidenceRefs     String[]
+  notes            String?
+
+  batch       DistributionBatch @relation(fields: [batchId], references: [id])
+  beneficiary Beneficiary       @relation(fields: [beneficiaryId], references: [id])
+  subsidyItem SubsidyItem       @relation(fields: [subsidyItemId], references: [id])
+  officer     User              @relation("RecordingOfficer", fields: [officerId], references: [id])
+
+  @@index([batchId])
+  @@index([beneficiaryId])
+  @@map("distribution_records")
+}
+
+// ─── COMPLAINTS ──────────────────────────────────────────────────────────────
+
+model Complaint {
+  id          String            @id @default(uuid())
+  farmerId    String
+  category    ComplaintCategory
+  description String
+  status      ComplaintStatus   @default(SUBMITTED)
+  isAnonymous Boolean           @default(false)
+  submittedAt DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  farmer      Farmer               @relation(fields: [farmerId], references: [id])
+  assignments ComplaintAssignment[]
+  actions     ComplaintAction[]
+
+  @@index([status])
+  @@index([farmerId])
+  @@map("complaints")
+}
+
+model ComplaintAssignment {
+  id           String   @id @default(uuid())
+  complaintId  String
+  investigatorId String
+  assignedAt   DateTime @default(now())
+  assignedBy   String
+
+  complaint    Complaint @relation(fields: [complaintId], references: [id])
+  investigator User      @relation(fields: [investigatorId], references: [id])
+
+  @@index([complaintId])
+  @@map("complaint_assignments")
+}
+
+model ComplaintAction {
+  id          String   @id @default(uuid())
+  complaintId String
+  actorId     String
+  actionType  String
+  notes       String
+  takenAt     DateTime @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id])
+  actor     User      @relation(fields: [actorId], references: [id])
+
+  @@index([complaintId])
+  @@map("complaint_actions")
+}
+
+// ─── NOTIFICATIONS ───────────────────────────────────────────────────────────
+
+model Notification {
+  id        String              @id @default(uuid())
+  userId    String?
+  farmerId  String?
+  channel   NotificationChannel
+  status    NotificationStatus  @default(PENDING)
+  subject   String
+  body      String
+  sentAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id])
+  farmer Farmer? @relation(fields: [farmerId], references: [id])
+
+  @@index([userId])
+  @@index([farmerId])
+  @@map("notifications")
+}
+
+// ─── AUDIT LOGS ──────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id           String      @id @default(uuid())
+  actorId      String
+  action       AuditAction
+  resourceType String
+  resourceId   String
+  before       Json?
+  after        Json?
+  ipAddress    String?
+  createdAt    DateTime    @default(now())
+
+  actor User @relation("ActorAuditLogs", fields: [actorId], references: [id])
+
+  @@index([actorId])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ─── BLOCKCHAIN ──────────────────────────────────────────────────────────────
+
+model BlockchainNetwork {
+  id          String   @id @default(uuid())
+  name        String   @unique // e.g. "Polygon Amoy"
+  chainId     Int      @unique
+  rpcUrl      String
+  explorerUrl String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  contracts    SmartContract[]
+  transactions BlockchainTransaction[]
+
+  @@map("blockchain_networks")
+}
+
+model SmartContract {
+  id               String   @id @default(uuid())
+  networkId        String
+  name             String
+  address          String
+  abi              Json
+  deployedAt       DateTime?
+  deployedBy       String?
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  network      BlockchainNetwork      @relation(fields: [networkId], references: [id])
+  transactions BlockchainTransaction[]
+  anchors      BlockchainAnchor[]
+
+  @@unique([networkId, address])
+  @@map("smart_contracts")
+}
+
+model BlockchainTransaction {
+  id             String             @id @default(uuid())
+  networkId      String
+  contractId     String?
+  txHash         String?
+  operationType  String
+  referenceType  String
+  referenceId    String
+  payloadHash    String
+  status         BlockchainTxStatus @default(PENDING)
+  submittedBy    String?
+  blockNumber    BigInt?
+  gasUsed        BigInt?
+  failureReason  String?
+  submittedAt    DateTime?
+  confirmedAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  network   BlockchainNetwork @relation(fields: [networkId], references: [id])
+  contract  SmartContract?    @relation(fields: [contractId], references: [id])
+  submitter User?             @relation("SubmittedBy", fields: [submittedBy], references: [id])
+  events    BlockchainEvent[]
+  anchor    BlockchainAnchor?
+
+  @@unique([networkId, txHash])
+  @@index([status])
+  @@index([referenceType, referenceId])
+  @@map("blockchain_transactions")
+}
+
+model BlockchainEvent {
+  id            String   @id @default(uuid())
+  transactionId String
+  eventName     String
+  logIndex      Int
+  data          Json
+  indexedAt     DateTime @default(now())
+
+  transaction BlockchainTransaction @relation(fields: [transactionId], references: [id])
+
+  @@index([transactionId])
+  @@map("blockchain_events")
+}
+
+model BlockchainAnchor {
+  id              String   @id @default(uuid())
+  transactionId   String?  @unique
+  contractId      String?
+  referenceType   String
+  referenceId     String
+  recordVersion   Int      @default(1)
+  payloadHash     String
+  status          BlockchainTxStatus @default(PENDING)
+  verifiedAt      DateTime?
+  createdAt       DateTime @default(now())
+
+  // typed links for referential integrity
+  programmeId    String?
+  allocationId   String?
+  applicationDecisionId String?
+  distributionBatchId   String?
+
+  transaction         BlockchainTransaction? @relation(fields: [transactionId], references: [id])
+  contract            SmartContract?         @relation(fields: [contractId], references: [id])
+  programme           Programme?             @relation(fields: [programmeId], references: [id])
+  allocation          LgaAllocation?         @relation(fields: [allocationId], references: [id])
+  applicationDecision ApplicationDecision?   @relation(fields: [applicationDecisionId], references: [id])
+  distributionBatch   DistributionBatch?     @relation(fields: [distributionBatchId], references: [id])
+  // referenceId is a polymorphic string key — Application/Beneficiary/Budget links resolved in application logic
+
+  @@unique([referenceType, referenceId, recordVersion])
+  @@index([referenceType, referenceId])
+  @@map("blockchain_anchors")
+}
+
+model BlockchainVerificationCheck {
+  id              String   @id @default(uuid())
+  referenceType   String
+  referenceId     String
+  result          String   // VERIFIED | MISMATCH | ANCHOR_NOT_FOUND | TX_PENDING | TX_FAILED | UNAVAILABLE
+  details         String?
+  checkedBy       String?
+  checkedAt       DateTime @default(now())
+
+  @@index([referenceType, referenceId])
+  @@map("blockchain_verification_checks")
+}
