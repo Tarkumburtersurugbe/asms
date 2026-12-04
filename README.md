@@ -13,6 +13,8 @@ npm run dev
 
 `npm run create-admin` prompts for the first administrator email and a hidden password (12–128 characters). It can only create the initial administrator; it does not add a default account or password. Then open `http://127.0.0.1:5173/` for the staff workspace or `http://127.0.0.1:5173/farmer` for the farmer portal. Both are served locally; `/api` requests are proxied to the API.
 
+The repository-root `.env` is the single environment file for both the local Express API and the optional NestJS API in `apps/api`. Their PostgreSQL connections use separate `DATABASE_URL` and `ASMS_API_DATABASE_URL` settings.
+
 Farmer passwords must be 6–8 characters, including passwords set by an administrator or changed at first sign-in. Admins can register farmer accounts from the staff workspace. New accounts require an email address, contact and farm details, and a temporary password. Give the farmer their generated Farmer ID and temporary password privately; they must choose a new password at first sign-in. Farmers can also register at `/farmer` and sign in with their email or Farmer ID and password. Existing farmers can add an email from **My farm**; until then, they can continue using their Farmer ID.
 
 The SQLite database defaults to `server/data/asms.sqlite`. Set `ASMS_DB_PATH` in `.env` to use a different file. The database directory is excluded from version control.

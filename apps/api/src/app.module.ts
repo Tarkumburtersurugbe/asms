@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { resolve } from 'node:path';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -20,7 +21,10 @@ import { BlockchainModule } from './blockchain/blockchain.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({
+      envFilePath: resolve(__dirname, '../../../.env'),
+      isGlobal: true,
+    }),
     PrismaModule,
     AuthModule,
     UsersModule,

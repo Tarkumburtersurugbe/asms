@@ -77,6 +77,165 @@ try {
   `);
 } catch (_e) { /* table already migrated */ }
 
+// ── Persistent tables for all runtime data ────────────────────────────────────
+db.exec(`
+  CREATE TABLE IF NOT EXISTS programmes (
+    name TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    period TEXT NOT NULL DEFAULT 'Coming soon',
+    applicants INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Draft',
+    budget REAL,
+    beneficiary_limit INTEGER,
+    description TEXT,
+    eligibility_rules TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS distribution_batches (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    programme TEXT NOT NULL,
+    location TEXT NOT NULL,
+    beneficiaries INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Planned',
+    officer TEXT,
+    batch_date TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS budgets (
+    id TEXT PRIMARY KEY,
+    programme TEXT NOT NULL,
+    authorized_amount REAL NOT NULL DEFAULT 0,
+    proposed_allocation REAL NOT NULL DEFAULT 0,
+    approved_allocation REAL NOT NULL DEFAULT 0,
+    committed REAL NOT NULL DEFAULT 0,
+    disbursed REAL NOT NULL DEFAULT 0,
+    remaining REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Draft',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS complaints (
+    id TEXT PRIMARY KEY,
+    reference TEXT NOT NULL UNIQUE,
+    complainant TEXT NOT NULL DEFAULT 'Anonymous',
+    subject TEXT NOT NULL,
+    category TEXT NOT NULL,
+    priority TEXT NOT NULL DEFAULT 'Medium',
+    status TEXT NOT NULL DEFAULT 'Open',
+    assigned_to TEXT,
+    resolution TEXT,
+    submitted TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS admin_notifications (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id TEXT PRIMARY KEY,
+    actor TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    resource_id TEXT,
+    detail TEXT,
+    ip_address TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS farmer_notifications (
+    id TEXT PRIMARY KEY,
+    farmer_id TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+// Seed default programmes if the table is empty
+const progCount = db.prepare("SELECT COUNT(*) as count FROM programmes").get();
+if (progCount.count === 0) {
+  const insertProg = db.prepare("INSERT OR IGNORE INTO programmes (name, category, period, applicants, status, description) VALUES (?, ?, ?, ?, ?, ?)");
+  insertProg.run("2026 Wet Season Fertilizer Support", "Fertilizer", "Jun 01 – Dec 15, 2026", 1248, "Active", "Provides NPK and urea fertilizer to smallholder crop farmers in Ushongo LGA.");
+  insertProg.run("Improved Maize Seed Initiative", "Improved seeds", "Aug 10 – Nov 30, 2026", 842, "Closing soon", "Distribution of improved maize seed varieties to registered farmers.");
+  insertProg.run("Smallholder Equipment Access", "Equipment", "Coming soon", 0, "Draft", "Access to small-scale farming equipment through supervised hire schemes.");
+}
+
+export function mapProgramme(row) {
+  return {
+    name: row.name,
+    category: row.category,
+    period: row.period,
+    applicants: row.applicants,
+    status: row.status,
+    budget: row.budget ?? undefined,
+    beneficiaryLimit: row.beneficiary_limit ?? undefined,
+    description: row.description ?? undefined,
+    eligibilityRules: row.eligibility_rules ?? undefined,
+  };
+}
+
+export function mapBatch(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    programme: row.programme,
+    location: row.location,
+    beneficiaries: row.beneficiaries,
+    status: row.status,
+    officer: row.officer ?? undefined,
+    date: row.batch_date ?? undefined,
+  };
+}
+
+export function mapBudget(row) {
+  return {
+    id: row.id,
+    programme: row.programme,
+    authorizedAmount: row.authorized_amount,
+    proposedAllocation: row.proposed_allocation,
+    approvedAllocation: row.approved_allocation,
+    committed: row.committed,
+    disbursed: row.disbursed,
+    remaining: row.remaining,
+    status: row.status,
+    createdAt: new Date(row.created_at).toLocaleDateString("en-NG", { day: "2-digit", month: "short", year: "numeric" }),
+  };
+}
+
+export function mapComplaint(row) {
+  return {
+    id: row.id,
+    reference: row.reference,
+    complainant: row.complainant,
+    subject: row.subject,
+    category: row.category,
+    priority: row.priority,
+    status: row.status,
+    assignedTo: row.assigned_to ?? undefined,
+    resolution: row.resolution ?? undefined,
+    submitted: row.submitted,
+  };
+}
+
+export function addAuditEntry(actor, actorRole, action, resource, resourceId, detail, ipAddress) {
+  try {
+    db.prepare("INSERT INTO audit_log (id, actor, actor_role, action, resource, resource_id, detail, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(`AUD-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, actor, actorRole, action, resource, resourceId ?? null, detail ?? null, ipAddress ?? null);
+  } catch {}
+}
+
 export function getFarmer(farmerId) {
   const row = db.prepare(`
     SELECT f.id, f.name, u.email, f.phone, f.community, f.farm_location, f.farm_size, f.farming_type, f.crops_json, f.verification, f.joined

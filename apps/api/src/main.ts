@@ -1,7 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { resolve } from 'node:path';
+import { config } from 'dotenv';
 import { AppModule } from './app.module';
+
+config({ path: resolve(__dirname, '../../../.env') });
+process.env.ASMS_API_DATABASE_URL ||= process.env.DATABASE_URL;
+process.env.ASMS_API_DIRECT_URL ||= process.env.DIRECT_URL;
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);

@@ -1,18 +1,13 @@
 import "dotenv/config";
 import express from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { db, getFarmer, listFarmers, mapFarmer } from "./database.mjs";
+import { db, getFarmer, listFarmers, mapFarmer, mapProgramme, mapBatch, mapBudget, mapComplaint, addAuditEntry } from "./database.mjs";
 import { hashFarmerPassword, hashPassword, validateFarmerPassword, validatePassword, verifyPassword } from "./passwords.mjs";
 
 const app = express();
 const cookieName = process.env.NODE_ENV === "production" ? "__Host-asms_session" : "asms_session";
 const sessionLifetimeSeconds = 12 * 60 * 60;
 const loginAttempts = new Map();
-const programmes = [
-  { name: "2026 Wet Season Fertilizer Support", category: "Fertilizer", period: "Jun 01 – Dec 15, 2026", applicants: 1248, status: "Active" },
-  { name: "Improved Maize Seed Initiative", category: "Improved seeds", period: "Aug 10 – Nov 30, 2026", applicants: 842, status: "Closing soon" },
-  { name: "Smallholder Equipment Access", category: "Equipment", period: "Coming soon", applicants: 0, status: "Draft" },
-];
 
 const webOrigins = new Set(
   (process.env.ASMS_WEB_ORIGINS || "http://127.0.0.1:5173,http://localhost:5173")
@@ -443,46 +438,58 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
   }
 
   const updated = db.prepare("SELECT a.reference, a.farmer_id, f.name AS farmer, a.programme, a.stage, a.submitted FROM applications a JOIN farmers f ON f.id = a.farmer_id WHERE a.reference = ?").get(req.params.reference);
+
+  // Write audit log for significant decisions
+  if (["Approved","Rejected","Returned for Correction"].includes(req.body.stage)) {
+    addAuditEntry(req.auth?.email, req.auth?.role,
+      req.body.stage === "Approved" ? "APPROVE_APPLICATION" : req.body.stage === "Rejected" ? "REJECT_APPLICATION" : "RETURN_APPLICATION",
+      "Application", req.params.reference,
+      `${req.body.stage}: ${updated?.farmer ?? ""}${reason ? ` — ${reason}` : ""}`
+    );
+  }
+
   res.json({ application: mapApplication(updated) });
 });
 
 // ── Programmes ────────────────────────────────────────────────────────────────
 app.get("/api/admin/programmes", requestUser, requireRole("admin", "staff"), (_req, res) => {
-  res.json({ programmes });
+  res.json({ programmes: db.prepare("SELECT * FROM programmes ORDER BY created_at DESC").all().map(mapProgramme) });
+});
+
+app.get("/api/admin/programmes", requestUser, requireRole("admin", "staff"), (_req, res) => {
+  res.json({ programmes: db.prepare("SELECT * FROM programmes ORDER BY created_at DESC").all().map(mapProgramme) });
 });
 
 app.patch("/api/admin/programmes/:name", requestUser, requireRole("admin"), (req, res) => {
-  const prog = programmes.find((p) => p.name === req.params.name);
+  const name = decodeURIComponent(req.params.name);
+  const prog = db.prepare("SELECT * FROM programmes WHERE name = ?").get(name);
   if (!prog) return res.status(404).json({ error: "Programme not found." });
   const allowed = ["Draft","Pending Authorization","Published","Active","Closing soon","Closed","Suspended","Completed"];
   if (req.body?.status && !allowed.includes(req.body.status)) return res.status(400).json({ error: "Invalid programme status." });
-  Object.assign(prog, { ...req.body });
-  res.json({ programme: prog });
+  if (req.body?.status) db.prepare("UPDATE programmes SET status = ? WHERE name = ?").run(req.body.status, name);
+  if (req.body?.description) db.prepare("UPDATE programmes SET description = ? WHERE name = ?").run(req.body.description, name);
+  if (req.body?.period) db.prepare("UPDATE programmes SET period = ? WHERE name = ?").run(req.body.period, name);
+  res.json({ programme: mapProgramme(db.prepare("SELECT * FROM programmes WHERE name = ?").get(name)) });
 });
 
 app.post("/api/admin/programmes", requestUser, requireRole("admin"), (req, res) => {
   const { name, category, period, status, budget, beneficiaryLimit, description, eligibilityRules } = req.body ?? {};
   if (!name?.trim() || !category) return res.status(400).json({ error: "Programme name and category are required." });
-  if (programmes.some((p) => p.name.toLowerCase() === name.trim().toLowerCase())) {
-    return res.status(409).json({ error: "A programme with this name already exists." });
-  }
-  const prog = { name: name.trim(), category, period: period ?? "Coming soon", applicants: 0, status: status ?? "Draft", budget, beneficiaryLimit, description, eligibilityRules };
-  programmes.push(prog);
-  res.status(201).json({ programme: prog });
+  const existing = db.prepare("SELECT 1 FROM programmes WHERE name = ? COLLATE NOCASE").get(name.trim());
+  if (existing) return res.status(409).json({ error: "A programme with this name already exists." });
+  db.prepare("INSERT INTO programmes (name, category, period, applicants, status, budget, beneficiary_limit, description, eligibility_rules) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)")
+    .run(name.trim(), category, period ?? "Coming soon", status ?? "Draft", budget ?? null, beneficiaryLimit ?? null, description ?? null, eligibilityRules ?? null);
+  addAuditEntry(req.auth?.email, req.auth?.role, "CREATE_PROGRAMME", "Programme", name.trim(), `Programme "${name.trim()}" created`);
+  res.status(201).json({ programme: mapProgramme(db.prepare("SELECT * FROM programmes WHERE name = ?").get(name.trim())) });
 });
 
 app.delete("/api/admin/programmes/:name", requestUser, requireRole("admin"), (req, res) => {
   const name = decodeURIComponent(req.params.name);
-  const index = programmes.findIndex((p) => p.name === name);
-  if (index === -1) return res.status(404).json({ error: "Programme not found." });
-  // Block deletion if there are active (non-withdrawn/non-rejected) applications
-  const activeApps = db.prepare(
-    "SELECT COUNT(*) as count FROM applications WHERE programme = ? AND stage NOT IN ('Rejected','Withdrawn','Returned','Returned for Correction')"
-  ).get(name);
-  if (activeApps.count > 0) {
-    return res.status(409).json({ error: `Cannot delete this programme — it has ${activeApps.count} active application(s). Close or reject all applications first, or set the programme status to Closed.` });
-  }
-  programmes.splice(index, 1);
+  if (!db.prepare("SELECT 1 FROM programmes WHERE name = ?").get(name)) return res.status(404).json({ error: "Programme not found." });
+  const activeApps = db.prepare("SELECT COUNT(*) as count FROM applications WHERE programme = ? AND stage NOT IN ('Rejected','Withdrawn','Returned','Returned for Correction')").get(name);
+  if (activeApps.count > 0) return res.status(409).json({ error: `Cannot delete — ${activeApps.count} active application(s) exist. Reject or withdraw them first.` });
+  db.prepare("DELETE FROM programmes WHERE name = ?").run(name);
+  addAuditEntry(req.auth?.email, req.auth?.role, "DELETE_PROGRAMME", "Programme", name, `Programme "${name}" deleted`);
   res.json({ ok: true, deleted: name });
 });
 
@@ -490,101 +497,100 @@ app.delete("/api/admin/programmes/:name", requestUser, requireRole("admin"), (re
 app.get("/api/admin/beneficiaries", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const rows = db.prepare(`
     SELECT a.reference, a.farmer_id, f.name as farmer_name, a.programme, a.submitted
-    FROM applications a JOIN farmers f ON f.id = a.farmer_id
-    WHERE a.stage = 'Approved'
+    FROM applications a JOIN farmers f ON f.id = a.farmer_id WHERE a.stage = 'Approved'
   `).all().map((row) => ({
-    id: `BEN-${row.reference}`,
-    farmer: row.farmer_name,
-    farmerId: row.farmer_id,
-    programme: row.programme,
-    approved: row.submitted,
-    entitlement: "Programme entitlement",
-    distribution: "Awaiting distribution",
+    id: `BEN-${row.reference}`, farmer: row.farmer_name, farmerId: row.farmer_id,
+    programme: row.programme, approved: row.submitted, entitlement: "Programme entitlement", distribution: "Awaiting distribution",
   }));
   res.json({ beneficiaries: rows });
 });
 
 // ── Distribution batches ──────────────────────────────────────────────────────
-const distributionBatches = [];
 app.get("/api/admin/distribution-batches", requestUser, requireRole("admin", "staff"), (_req, res) => {
-  res.json({ batches: distributionBatches });
+  res.json({ batches: db.prepare("SELECT * FROM distribution_batches ORDER BY created_at DESC").all().map(mapBatch) });
 });
 
 app.post("/api/admin/distribution-batches", requestUser, requireRole("admin", "staff"), (req, res) => {
   const { name, programme, location, beneficiaries: count } = req.body ?? {};
   if (!name?.trim() || !programme || !location || !count) return res.status(400).json({ error: "All batch fields are required." });
   const year = new Date().getFullYear();
-  const id = `DST-${year}-${String(distributionBatches.length + 1).padStart(3, "0")}`;
-  const batch = { id, name: name.trim(), programme, location, beneficiaries: Number(count), status: "Planned", officer: req.auth?.email };
-  distributionBatches.push(batch);
-  res.status(201).json({ batch });
+  const existing = db.prepare("SELECT COUNT(*) as cnt FROM distribution_batches").get().cnt;
+  const id = `DST-${year}-${String(existing + 1).padStart(3, "0")}`;
+  db.prepare("INSERT INTO distribution_batches (id, name, programme, location, beneficiaries, status, officer) VALUES (?, ?, ?, ?, ?, 'Planned', ?)")
+    .run(id, name.trim(), programme, location, Number(count), req.auth?.email ?? null);
+  res.status(201).json({ batch: mapBatch(db.prepare("SELECT * FROM distribution_batches WHERE id = ?").get(id)) });
 });
 
 app.patch("/api/admin/distribution-batches/:id", requestUser, requireRole("admin", "staff"), (req, res) => {
-  const batch = distributionBatches.find((b) => b.id === req.params.id);
-  if (!batch) return res.status(404).json({ error: "Distribution batch not found." });
-  if (req.body?.status) batch.status = req.body.status;
-  res.json({ batch });
+  if (!db.prepare("SELECT 1 FROM distribution_batches WHERE id = ?").get(req.params.id)) return res.status(404).json({ error: "Batch not found." });
+  if (req.body?.status) db.prepare("UPDATE distribution_batches SET status = ? WHERE id = ?").run(req.body.status, req.params.id);
+  res.json({ batch: mapBatch(db.prepare("SELECT * FROM distribution_batches WHERE id = ?").get(req.params.id)) });
 });
 
 // ── Budgets ───────────────────────────────────────────────────────────────────
-const budgets = [];
 app.get("/api/admin/budgets", requestUser, requireRole("admin", "staff"), (_req, res) => {
-  res.json({ budgets });
+  res.json({ budgets: db.prepare("SELECT * FROM budgets ORDER BY created_at DESC").all().map(mapBudget) });
 });
 
 app.post("/api/admin/budgets", requestUser, requireRole("admin"), (req, res) => {
   const { programme, authorizedAmount } = req.body ?? {};
   if (!programme || !authorizedAmount) return res.status(400).json({ error: "Programme and authorized amount are required." });
   const year = new Date().getFullYear();
-  const id = `BDG-${year}-${String(budgets.length + 1).padStart(3, "0")}`;
-  const budget = { id, programme, authorizedAmount: Number(authorizedAmount), proposedAllocation: 0, approvedAllocation: 0, committed: 0, disbursed: 0, remaining: Number(authorizedAmount), status: "Draft", createdAt: new Date().toLocaleDateString("en-NG", { day:"2-digit", month:"short", year:"numeric" }) };
-  budgets.push(budget);
-  res.status(201).json({ budget });
+  const existing = db.prepare("SELECT COUNT(*) as cnt FROM budgets").get().cnt;
+  const id = `BDG-${year}-${String(existing + 1).padStart(3, "0")}`;
+  const amt = Number(authorizedAmount);
+  db.prepare("INSERT INTO budgets (id, programme, authorized_amount, remaining) VALUES (?, ?, ?, ?)")
+    .run(id, programme, amt, amt);
+  res.status(201).json({ budget: mapBudget(db.prepare("SELECT * FROM budgets WHERE id = ?").get(id)) });
 });
 
 // ── Complaints ────────────────────────────────────────────────────────────────
-const complaints = [];
 app.get("/api/admin/complaints", requestUser, requireRole("admin", "staff"), (_req, res) => {
-  res.json({ complaints });
+  res.json({ complaints: db.prepare("SELECT * FROM complaints ORDER BY created_at DESC").all().map(mapComplaint) });
 });
 
 app.post("/api/admin/complaints", requestUser, requireRole("admin", "staff"), (req, res) => {
   const { complainant, subject, category, priority } = req.body ?? {};
   if (!subject?.trim() || !category) return res.status(400).json({ error: "Subject and category are required." });
   const year = new Date().getFullYear();
+  const existing = db.prepare("SELECT COUNT(*) as cnt FROM complaints").get().cnt;
   const id = `CMP-${Date.now()}`;
-  const ref = `CMP-${year}-${String(complaints.length + 1).padStart(4, "0")}`;
-  const complaint = { id, reference: ref, complainant: complainant ?? "Anonymous", subject: subject.trim(), category, priority: priority ?? "Medium", status: "Open", submitted: new Date().toLocaleDateString("en-NG", { day:"2-digit", month:"short", year:"numeric" }) };
-  complaints.push(complaint);
-  res.status(201).json({ complaint });
+  const ref = `CMP-${year}-${String(existing + 1).padStart(4, "0")}`;
+  const submitted = new Date().toLocaleDateString("en-NG", { day: "2-digit", month: "short", year: "numeric" });
+  db.prepare("INSERT INTO complaints (id, reference, complainant, subject, category, priority, status, submitted) VALUES (?, ?, ?, ?, ?, ?, 'Open', ?)")
+    .run(id, ref, complainant ?? "Anonymous", subject.trim(), category, priority ?? "Medium", submitted);
+  res.status(201).json({ complaint: mapComplaint(db.prepare("SELECT * FROM complaints WHERE id = ?").get(id)) });
 });
 
 app.patch("/api/admin/complaints/:id", requestUser, requireRole("admin", "staff"), (req, res) => {
-  const complaint = complaints.find((c) => c.id === req.params.id);
-  if (!complaint) return res.status(404).json({ error: "Complaint not found." });
-  if (req.body?.status) complaint.status = req.body.status;
-  if (req.body?.assignedTo) complaint.assignedTo = req.body.assignedTo;
-  res.json({ complaint });
+  if (!db.prepare("SELECT 1 FROM complaints WHERE id = ?").get(req.params.id)) return res.status(404).json({ error: "Complaint not found." });
+  if (req.body?.status) db.prepare("UPDATE complaints SET status = ? WHERE id = ?").run(req.body.status, req.params.id);
+  if (req.body?.assignedTo) db.prepare("UPDATE complaints SET assigned_to = ? WHERE id = ?").run(req.body.assignedTo, req.params.id);
+  res.json({ complaint: mapComplaint(db.prepare("SELECT * FROM complaints WHERE id = ?").get(req.params.id)) });
 });
 
-// ── Notifications ─────────────────────────────────────────────────────────────
-const serverNotifications = [];
+// ── Admin notifications ───────────────────────────────────────────────────────
 app.get("/api/admin/notifications", requestUser, requireRole("admin", "staff"), (_req, res) => {
-  res.json({ notifications: serverNotifications });
+  const rows = db.prepare("SELECT * FROM admin_notifications ORDER BY created_at DESC LIMIT 50").all().map((n) => ({
+    id: n.id, type: n.type, title: n.title, message: n.message, read: Boolean(n.read),
+    createdAt: new Date(n.created_at).toLocaleString("en-NG", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }),
+  }));
+  res.json({ notifications: rows });
 });
 
 app.patch("/api/admin/notifications/:id/read", requestUser, requireRole("admin", "staff"), (req, res) => {
-  const n = serverNotifications.find((n) => n.id === req.params.id);
-  if (!n) return res.status(404).json({ error: "Notification not found." });
-  n.read = true;
-  res.json({ notification: n });
+  db.prepare("UPDATE admin_notifications SET read = 1 WHERE id = ?").run(req.params.id);
+  res.json({ ok: true });
 });
 
 // ── Audit log ─────────────────────────────────────────────────────────────────
-const auditEntries = [];
 app.get("/api/admin/audit", requestUser, requireRole("admin"), (_req, res) => {
-  res.json({ entries: auditEntries });
+  const rows = db.prepare("SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 100").all().map((e) => ({
+    id: e.id, actor: e.actor, actorRole: e.actor_role, action: e.action,
+    resource: e.resource, resourceId: e.resource_id ?? undefined, detail: e.detail ?? undefined,
+    timestamp: new Date(e.created_at).toLocaleString("en-NG", { day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }),
+  }));
+  res.json({ entries: rows });
 });
 
 // ── Dashboard summary ─────────────────────────────────────────────────────────
@@ -594,7 +600,7 @@ app.get("/api/admin/summary", requestUser, requireRole("admin", "staff"), (_req,
   const totalApplications = db.prepare("SELECT COUNT(*) as count FROM applications").get().count;
   const pendingApplications = db.prepare("SELECT COUNT(*) as count FROM applications WHERE stage IN ('Submitted','Under Review','Officer review','Awaiting decision')").get().count;
   const approvedApplications = db.prepare("SELECT COUNT(*) as count FROM applications WHERE stage = 'Approved'").get().count;
-  const activeProgrammes = programmes.filter((p) => p.status === "Active" || p.status === "Closing soon").length;
+  const activeProgrammes = db.prepare("SELECT COUNT(*) as count FROM programmes WHERE status IN ('Active','Closing soon')").get().count;
   res.json({ totalFarmers, verifiedFarmers, totalApplications, pendingApplications, approvedApplications, activeProgrammes });
 });
 
@@ -655,7 +661,7 @@ app.get("/api/farmer/dashboard", requestUser, requireRole("farmer"), (req, res) 
     }));
   } catch {}
 
-  res.json({ farmer: { ...farmer, email: req.auth.email }, applications, programmes, beneficiaries, notifications });
+  res.json({ farmer: { ...farmer, email: req.auth.email }, applications, programmes: db.prepare("SELECT * FROM programmes WHERE status IN ('Active','Closing soon','Published') ORDER BY created_at DESC").all().map(mapProgramme), beneficiaries, notifications });
 });
 
 app.put("/api/farmer/profile", requestUser, requireRole("farmer"), (req, res) => {
@@ -687,9 +693,9 @@ app.patch("/api/farmer/notifications/:id/read", requestUser, requireRole("farmer
 });
 
 app.post("/api/farmer/applications", requestUser, requireRole("farmer"), (req, res) => {
-  const programme = programmes.find((item) => item.name === req.body?.programme && (item.status === "Active" || item.status === "Closing soon"));
+  const programme = db.prepare("SELECT * FROM programmes WHERE name = ? AND status IN ('Active','Closing soon')").get(req.body?.programme);
   if (!programme) return res.status(400).json({ error: "Choose an open programme." });
-  const duplicate = db.prepare("SELECT 1 FROM applications WHERE farmer_id = ? AND programme = ? AND stage != 'Returned'").get(req.auth.farmer_id, programme.name);
+  const duplicate = db.prepare("SELECT 1 FROM applications WHERE farmer_id = ? AND programme = ? AND stage NOT IN ('Returned','Returned for Correction','Withdrawn','Rejected')").get(req.auth.farmer_id, programme.name);
   if (duplicate) return res.status(409).json({ error: "You already have an application for this programme." });
   const nextNumber = db.prepare(`
     SELECT COALESCE(MAX(CAST(SUBSTR(reference, 10) AS INTEGER)), 0) + 1 AS next_number
