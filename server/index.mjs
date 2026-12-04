@@ -1,10 +1,15 @@
 import "dotenv/config";
 import express from "express";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { db, getFarmer, listFarmers, mapFarmer, mapProgramme, mapBatch, mapBudget, mapComplaint, addAuditEntry } from "./database.mjs";
 import { hashFarmerPassword, hashPassword, validateFarmerPassword, validatePassword, verifyPassword } from "./passwords.mjs";
 
 const app = express();
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const webDistPath = resolve(projectRoot, "dist");
 const cookieName = process.env.NODE_ENV === "production" ? "__Host-asms_session" : "asms_session";
 const sessionLifetimeSeconds = 12 * 60 * 60;
 const loginAttempts = new Map();
@@ -708,6 +713,21 @@ app.post("/api/farmer/applications", requestUser, requireRole("farmer"), (req, r
   res.status(201).json({ application: { reference, farmer: getFarmer(req.auth.farmer_id)?.name ?? "Farmer", farmerId: req.auth.farmer_id, programme: programme.name, stage: "Submitted", submitted, decisionReason: null } });
 });
 
+if (process.env.NODE_ENV === "production") {
+  if (!existsSync(resolve(webDistPath, "index.html"))) {
+    throw new Error("The production frontend build is missing. Run `npm run build` before starting ASMS.");
+  }
+  app.use(express.static(webDistPath));
+  app.use((req, res, next) => {
+    if (req.method !== "GET" || req.path === "/api" || req.path.startsWith("/api/") || !req.accepts("html")) {
+      return next();
+    }
+    res.sendFile(resolve(webDistPath, "index.html"), (error) => {
+      if (error) next(error);
+    });
+  });
+}
+
 app.use((error, _req, res, _next) => {
   if (res.headersSent) return;
   if (error?.type === "entity.too.large") return res.status(413).json({ error: "Request body is too large." });
@@ -717,8 +737,10 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ error: "The request could not be completed." });
 });
 
-const port = Number(process.env.ASMS_API_PORT || 3001);
-const host = process.env.ASMS_API_HOST || "127.0.0.1";
+const port = Number(process.env.NODE_ENV === "production"
+  ? process.env.PORT || process.env.ASMS_API_PORT || 3001
+  : process.env.ASMS_API_PORT || 3001);
+const host = process.env.ASMS_API_HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
 const server = app.listen(port, host, () => console.log(`ASMS API listening on http://${host}:${port}`));
 
 function shutdown() {

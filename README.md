@@ -35,3 +35,9 @@ npm run build
 ```
 
 `npm run dev` starts both the API (`127.0.0.1:3001`) and Vite (`127.0.0.1:5173`). `npm run dev:api` and `npm run dev:frontend` can be used separately. Do not expose this development setup to the public internet; production deployment requires an HTTPS reverse proxy, secure secret and database management, backups, and operational hardening.
+
+## Production deployment
+
+Deploy ASMS as a Node.js web service so the Express API and built frontend share one origin. Use `npm ci && npm run build` as the build command and `npm start` as the start command, and set `NODE_ENV=production`. The server binds to the platform-provided `PORT` and serves the `dist` build as well as the `/api` endpoints. A static-only deployment does not run the API and will return 404 for sign-in requests.
+
+Mount persistent storage for the SQLite database and set `ASMS_DB_PATH` to a file on that mounted volume. Create the initial administrator on the deployed service with `npm run create-admin`.
