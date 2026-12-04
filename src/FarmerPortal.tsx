@@ -1,23 +1,29 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Bell,
   CheckCircle2,
   CircleHelp,
   ClipboardList,
+  Download,
   FileText,
+  FolderDown,
   Leaf,
+  Link2,
   LogIn,
   MapPin,
+  MessageSquareWarning,
+  RefreshCw,
   ShieldCheck,
   Sprout,
   UserRound,
 } from "lucide-react";
-import type { Application, Beneficiary, Farmer, Notification, Programme } from "./data";
+import type { Application, Beneficiary, Complaint, Farmer, Notification, Programme, UploadItem } from "./data";
 import type { AuthUser } from "./auth";
 import { apiRequest, isAuthUser } from "./auth";
 
-type PortalPage = "Dashboard" | "Programmes" | "My applications" | "My farm" | "Notifications";
+type PortalPage = "Dashboard" | "Programmes" | "My applications" | "Benefits" | "Notices & Files" | "Complaints" | "My farm" | "Notifications";
 type EntryMode = "welcome" | "sign-in" | "register";
 
 type FarmerFormData = {
@@ -50,6 +56,9 @@ const portalNavigation: { page: PortalPage; icon: typeof Leaf }[] = [
   { page: "Dashboard", icon: Sprout },
   { page: "Programmes", icon: ClipboardList },
   { page: "My applications", icon: FileText },
+  { page: "Benefits", icon: ShieldCheck },
+  { page: "Notices & Files", icon: FolderDown },
+  { page: "Complaints", icon: MessageSquareWarning },
   { page: "My farm", icon: MapPin },
   { page: "Notifications", icon: Bell },
 ];
@@ -59,17 +68,28 @@ type FarmerDashboardData = {
   applications: Application[];
   programmes: Programme[];
   beneficiaries: Beneficiary[];
+  complaints: Complaint[];
   notifications: Notification[];
+  uploads?: UploadItem[];
 };
 
-export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
+const pendingStages = new Set(["Submitted", "Under Review", "Recommended", "Officer review", "Awaiting decision"]);
+
+export default function FarmerPortal({
+  user,
+  onSignedIn,
+  onSignedOut,
+  onOpenStaffWorkspace,
+}: {
   user: AuthUser | null;
   onSignedIn: (user: AuthUser) => void;
   onSignedOut: () => void;
+  onOpenStaffWorkspace?: () => void;
 }) {
   const [entryMode, setEntryMode] = useState<EntryMode>("welcome");
   const [page, setPage] = useState<PortalPage>("Dashboard");
   const [notice, setNotice] = useState("");
+  const [errorNotice, setErrorNotice] = useState("");
   const [dashboard, setDashboard] = useState<FarmerDashboardData | null>(null);
   const [loading, setLoading] = useState(Boolean(user));
   const [loadError, setLoadError] = useState("");
@@ -80,7 +100,13 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
     try {
       setDashboard(await apiRequest<FarmerDashboardData>("/api/farmer/dashboard"));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load your farmer dashboard.");
+      const msg = error instanceof Error ? error.message : "Unable to load your farmer dashboard.";
+      if (/sign in|expired/i.test(msg)) {
+        setDashboard(null);
+        onSignedOut();
+        return;
+      }
+      setLoadError(msg);
     } finally {
       setLoading(false);
     }
@@ -94,17 +120,19 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
     setEntryMode("welcome");
     setPage("Dashboard");
     setNotice("");
+    setErrorNotice("");
     onSignedIn(signedInUser);
   };
 
   const handleSignOut = async () => {
     try {
       await apiRequest<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Clear local state even if server session already expired
+    } finally {
       setDashboard(null);
       setEntryMode("welcome");
       onSignedOut();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Unable to sign out.");
     }
   };
 
@@ -114,20 +142,69 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
       body: JSON.stringify(updatedFarmer),
     });
     setDashboard((current) => current ? { ...current, farmer: result.farmer } : current);
+    setNotice("Your farmer and farm profile details have been saved.");
   };
 
   const apply = async (programme: string) => {
+    setNotice("");
+    setErrorNotice("");
     try {
       const result = await apiRequest<{ application: Application }>("/api/farmer/applications", {
         method: "POST",
         body: JSON.stringify({ programme }),
       });
       setDashboard((current) => current ? { ...current, applications: [result.application, ...current.applications] } : current);
-      setNotice(`Your application for ${programme} has been submitted.`);
+      setNotice(`Your application ${result.application.reference} for ${programme} has been submitted.`);
       setPage("My applications");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Unable to submit your application.");
+      setErrorNotice(error instanceof Error ? error.message : "Unable to submit your application.");
     }
+  };
+
+  const withdrawApplication = async (reference: string) => {
+    setNotice("");
+    setErrorNotice("");
+    try {
+      const result = await apiRequest<{ application: Application }>(`/api/farmer/applications/${encodeURIComponent(reference)}/withdraw`, {
+        method: "POST",
+      });
+      setDashboard((current) => current
+        ? { ...current, applications: current.applications.map((a) => a.reference === reference ? result.application : a) }
+        : current);
+      setNotice(`Application ${reference} has been withdrawn.`);
+    } catch (error) {
+      setErrorNotice(error instanceof Error ? error.message : "Unable to withdraw application.");
+    }
+  };
+
+  const confirmBenefit = async (id: string, outcome: "Received" | "Disputed", note?: string) => {
+    setNotice("");
+    setErrorNotice("");
+    try {
+      const result = await apiRequest<{ beneficiary: Beneficiary }>(`/api/farmer/beneficiaries/${encodeURIComponent(id)}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ outcome, note }),
+      });
+      setDashboard((current) => current
+        ? { ...current, beneficiaries: current.beneficiaries.map((b) => b.id === id ? result.beneficiary : b) }
+        : current);
+      setNotice(outcome === "Received"
+        ? `Confirmed receipt for benefit ${id}.`
+        : `Dispute logged for benefit ${id}. ASMS staff have been notified.`);
+    } catch (error) {
+      setErrorNotice(error instanceof Error ? error.message : "Unable to update benefit confirmation.");
+    }
+  };
+
+  const submitComplaint = async (payload: { subject: string; category: Complaint["category"]; priority: Complaint["priority"]; description: string }) => {
+    setNotice("");
+    setErrorNotice("");
+    const result = await apiRequest<{ complaint: Complaint }>("/api/farmer/complaints", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setDashboard((current) => current ? { ...current, complaints: [result.complaint, ...current.complaints] } : current);
+    setNotice(`Complaint ${result.complaint.reference} submitted.`);
   };
 
   if (!user) {
@@ -136,32 +213,73 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
         mode={entryMode}
         onModeChange={setEntryMode}
         onSignedIn={completeSignIn}
+        onOpenStaffWorkspace={onOpenStaffWorkspace}
       />
     );
   }
 
   if (loading) return <div className="portal-loading" role="status">Loading your secure farmer dashboard...</div>;
-  if (loadError || !dashboard) return <div className="portal-loading portal-load-error" role="alert"><strong>Dashboard unavailable</strong><span>{loadError || "Your farmer profile could not be loaded."}</span><button onClick={() => void loadDashboard()}>Try again</button></div>;
+  if (loadError || !dashboard) {
+    return (
+      <div className="portal-loading portal-load-error" role="alert">
+        <strong>Dashboard unavailable</strong>
+        <span>{loadError || "Your farmer profile could not be loaded."}</span>
+        <button onClick={() => void loadDashboard()}>Try again</button>
+      </div>
+    );
+  }
 
-  const { farmer, applications, programmes, beneficiaries, notifications = [] } = dashboard;
+  const { farmer, applications, programmes, beneficiaries, complaints = [], notifications = [], uploads = [] } = dashboard;
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
+  const pendingAppCount = applications.filter((a) => pendingStages.has(a.stage)).length;
+  const awaitingBenefitCount = beneficiaries.filter((b) => b.distribution === "Awaiting distribution" || b.distribution === "Scheduled").length;
 
   const markNotifRead = async (id: string) => {
     try {
       await apiRequest(`/api/farmer/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" });
       setDashboard((d) => d ? { ...d, notifications: d.notifications.map((n) => n.id === id ? { ...n, read: true } : n) } : d);
-    } catch {}
+    } catch { /* ignore */ }
+  };
+
+  const markAllNotifsRead = async () => {
+    try {
+      await apiRequest("/api/farmer/notifications/read-all", { method: "PATCH" });
+      setDashboard((d) => d ? { ...d, notifications: d.notifications.map((n) => ({ ...n, read: true })) } : d);
+    } catch { /* ignore */ }
   };
 
   const openPage = (next: PortalPage) => {
     setPage(next);
     setNotice("");
+    setErrorNotice("");
+  };
+
+  const downloadAttachment = async (upload: UploadItem) => {
+    setErrorNotice("");
+    try {
+      const response = await fetch(`/api/uploads/${encodeURIComponent(upload.id)}/download`, { credentials: "same-origin" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({ error: "File download failed." }));
+        throw new Error(body.error || "File download failed.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = upload.fileName || upload.id;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : "Could not download attachment.");
+    }
   };
 
   return (
     <div className="farmer-portal">
       <header className="portal-header">
-        <a className="portal-brand" href="/farmer" aria-label="ASMS farmer portal home">
+        <a className="portal-brand" href="/farmer" onClick={(e) => { e.preventDefault(); openPage("Dashboard"); }} aria-label="ASMS farmer portal home">
           <span className="portal-brand-mark"><Leaf size={22} /></span>
           <span><strong>ASMS</strong><small>FARMER PORTAL · USHONGO</small></span>
         </a>
@@ -169,14 +287,17 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
           {portalNavigation.map(({ page: target, icon: Icon }) => (
             <button key={target} className={page === target ? "portal-nav-item active" : "portal-nav-item"} onClick={() => openPage(target)}>
               <Icon size={16} /><span>{target}</span>
-              {target === "My applications" && applications.filter((a) => ["Under Review", "Submitted"].includes(a.stage)).length > 0 && (
-                <span className="portal-nav-count">{applications.filter((a) => ["Under Review", "Submitted"].includes(a.stage)).length}</span>
-              )}
+              {target === "My applications" && pendingAppCount > 0 && <span className="portal-nav-count">{pendingAppCount}</span>}
+              {target === "Benefits" && awaitingBenefitCount > 0 && <span className="portal-nav-count">{awaitingBenefitCount}</span>}
+              {target === "Notices & Files" && uploads.length > 0 && <span className="portal-nav-count">{uploads.length}</span>}
               {target === "Notifications" && unreadNotifCount > 0 && <span className="portal-nav-count">{unreadNotifCount}</span>}
             </button>
           ))}
         </nav>
         <div className="portal-account">
+          <button className="portal-text-button" title="Refresh data" onClick={() => void loadDashboard()} aria-label="Refresh portal data">
+            <RefreshCw size={14} />
+          </button>
           <span className="portal-online"><i /> Farmer account</span>
           <button className="portal-account-button" onClick={() => void handleSignOut()}>
             <span className="portal-avatar">{initials(farmer.name)}</span><span className="portal-account-name">{farmer.name.split(" ")[0]}</span><span className="portal-signout">Sign out</span>
@@ -186,30 +307,46 @@ export default function FarmerPortal({ user, onSignedIn, onSignedOut }: {
 
       <main className="portal-main">
         {notice && <div className="portal-feedback" role="status"><CheckCircle2 size={17} />{notice}</div>}
-        {page === "Dashboard" && <FarmerOverview farmer={farmer} applications={applications} programmes={programmes} benefits={beneficiaries} onNavigate={openPage} onApply={apply} />}
+        {errorNotice && <div className="portal-form-error" style={{ marginTop: 15 }} role="alert">{errorNotice}</div>}
+        {page === "Dashboard" && <FarmerOverview farmer={farmer} applications={applications} programmes={programmes} benefits={beneficiaries} uploads={uploads} onNavigate={openPage} onApply={apply} onDownload={downloadAttachment} />}
         {page === "Programmes" && <ProgrammePage farmer={farmer} programmes={programmes} applications={applications} onApply={apply} />}
-        {page === "My applications" && <ApplicationsPage applications={applications} onRefresh={() => void loadDashboard()} />}
+        {page === "My applications" && <ApplicationsPage applications={applications} onRefresh={() => void loadDashboard()} onWithdraw={withdrawApplication} />}
+        {page === "Benefits" && <BenefitsPage beneficiaries={beneficiaries} onConfirm={confirmBenefit} onRefresh={() => void loadDashboard()} />}
+        {page === "Notices & Files" && <NoticesPage uploads={uploads} onDownload={downloadAttachment} onRefresh={() => void loadDashboard()} />}
+        {page === "Complaints" && <ComplaintsPage complaints={complaints} onSubmit={submitComplaint} />}
         {page === "My farm" && <FarmPage farmer={farmer} onSave={updateFarmer} />}
-        {page === "Notifications" && <NotificationsPage notifications={notifications} onRead={markNotifRead} />}
+        {page === "Notifications" && <NotificationsPage notifications={notifications} onRead={markNotifRead} onReadAll={markAllNotifsRead} />}
       </main>
-      <footer className="portal-footer"><span>ASMS · Ushongo Local Government Area</span></footer>
+      <footer className="portal-footer">
+        <span>ASMS Farmer Portal · Ushongo Local Government Area</span>
+        {onOpenStaffWorkspace && <button type="button" onClick={onOpenStaffWorkspace}>Staff administration <ArrowRight size={13} /></button>}
+      </footer>
     </div>
   );
 }
 
-function PortalAccess({ mode, onModeChange, onSignedIn }: {
+function PortalAccess({
+  mode,
+  onModeChange,
+  onSignedIn,
+  onOpenStaffWorkspace,
+}: {
   mode: EntryMode;
   onModeChange: (mode: EntryMode) => void;
   onSignedIn: (user: AuthUser) => void;
+  onOpenStaffWorkspace?: () => void;
 }) {
   return (
     <div className="farmer-portal portal-access">
       <header className="portal-header access-header">
-        <a className="portal-brand" href="/farmer" aria-label="ASMS farmer portal home">
+        <a className="portal-brand" href="/farmer" onClick={(e) => { e.preventDefault(); onModeChange("welcome"); }} aria-label="ASMS farmer portal home">
           <span className="portal-brand-mark"><Leaf size={22} /></span>
           <span><strong>ASMS</strong><small>FARMER PORTAL · USHONGO</small></span>
         </a>
-        <div className="portal-access-actions"><span>Already registered?</span><button className="portal-text-button" onClick={() => onModeChange(mode === "sign-in" ? "welcome" : "sign-in")}>Sign in <ArrowRight size={15} /></button></div>
+        <div className="portal-access-actions">
+          <span>Already registered?</span>
+          <button className="portal-text-button" onClick={() => onModeChange(mode === "sign-in" ? "welcome" : "sign-in")}>Sign in <ArrowRight size={15} /></button>
+        </div>
       </header>
       <main className="portal-access-main">
         <section className="portal-access-intro">
@@ -219,7 +356,7 @@ function PortalAccess({ mode, onModeChange, onSignedIn }: {
           <div className="portal-access-points">
             <div><CheckCircle2 size={17} /><span>Explore support opportunities in Ushongo</span></div>
             <div><CheckCircle2 size={17} /><span>Track application and verification updates</span></div>
-            <div><CheckCircle2 size={17} /><span>Manage your farmer and farm information</span></div>
+            <div><CheckCircle2 size={17} /><span>Access official LGA circulars &amp; distribution schedules</span></div>
           </div>
           <div className="portal-jurisdiction"><MapPin size={16} /><span>Ushongo LGA <i /> Benue State, Nigeria</span></div>
         </section>
@@ -229,14 +366,15 @@ function PortalAccess({ mode, onModeChange, onSignedIn }: {
           {mode === "register" && <RegistrationForm onSignedIn={onSignedIn} onModeChange={onModeChange} />}
         </section>
       </main>
-      <footer className="portal-footer access-footer"><span>ASMS · Ushongo Local Government Area</span></footer>
+      <footer className="portal-footer access-footer">
+        <span>ASMS Farmer Portal · Ushongo Local Government Area</span>
+        {onOpenStaffWorkspace && <button type="button" onClick={onOpenStaffWorkspace}>Staff administration <ArrowRight size={13} /></button>}
+      </footer>
     </div>
   );
 }
 
-function WelcomePanel({ onModeChange }: {
-  onModeChange: (mode: EntryMode) => void;
-}) {
+function WelcomePanel({ onModeChange }: { onModeChange: (mode: EntryMode) => void }) {
   return (
     <>
       <div className="portal-card-heading"><span className="portal-card-icon"><UserRound size={19} /></span><span className="portal-eyebrow">WELCOME TO YOUR PORTAL</span><h2>Get started</h2><p>Sign in to your account or create a farmer profile.</p></div>
@@ -366,18 +504,20 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
   );
 }
 
-function FarmerOverview({ farmer, applications, programmes, benefits, onNavigate, onApply }: {
+function FarmerOverview({ farmer, applications, programmes, benefits, uploads, onNavigate, onApply, onDownload }: {
   farmer: Farmer;
   applications: Application[];
   programmes: Programme[];
   benefits: Beneficiary[];
+  uploads: UploadItem[];
   onNavigate: (page: PortalPage) => void;
   onApply: (programme: string) => void;
+  onDownload: (upload: UploadItem) => Promise<void>;
 }) {
   const completionFields = [farmer.name, farmer.phone, farmer.community, farmer.farmLocation, farmer.farmSize, farmer.farmingType, farmer.crops?.length];
   const completion = Math.round(completionFields.filter(Boolean).length / completionFields.length * 100);
-  const availableProgrammes = programmes.filter((programme) => programme.status === "Active" || programme.status === "Closing soon");
-  const pendingCount = applications.filter((application) => application.stage === "Officer review" || application.stage === "Awaiting decision").length;
+  const availableProgrammes = programmes.filter((programme) => ["Active", "Closing soon", "Published"].includes(programme.status));
+  const pendingCount = applications.filter((application) => pendingStages.has(application.stage)).length;
   return (
     <>
       <section className="portal-welcome-banner">
@@ -388,7 +528,7 @@ function FarmerOverview({ farmer, applications, programmes, benefits, onNavigate
         <Metric title="Profile completion" value={`${completion}%`} icon={<UserRound size={18} />} detail={completion === 100 ? "Your farmer profile is complete" : "Add missing farm information"} tone="green" />
         <Metric title="Verification" value={farmer.verification} icon={<ShieldCheck size={18} />} detail={farmer.verification === "Verified" ? "Verified farmer record" : "Officer verification is still required"} tone="gold" />
         <Metric title="Applications" value={String(applications.length)} icon={<ClipboardList size={18} />} detail={`${pendingCount} currently in review`} tone="blue" />
-        <Metric title="Support received" value={String(benefits.filter((item) => item.distribution === "Received").length)} icon={<Sprout size={18} />} detail={`${benefits.length} approved benefit records`} tone="peach" />
+        <Metric title="Support received" value={String(benefits.filter((item) => item.distribution === "Received").length)} icon={<Sprout size={18} />} detail={`${benefits.length} approved benefit record${benefits.length === 1 ? "" : "s"}`} tone="peach" />
       </section>
       {completion < 100 && <button className="portal-profile-prompt" onClick={() => onNavigate("My farm")}><span><strong>Complete your farm profile</strong><small>More details help officers assess programme eligibility.</small></span><span className="portal-prompt-progress">{completion}% <ArrowRight size={15} /></span></button>}
       <div className="portal-home-grid">
@@ -399,12 +539,45 @@ function FarmerOverview({ farmer, applications, programmes, benefits, onNavigate
         <section className="portal-section-card">
           <div className="portal-section-heading"><div><span className="portal-eyebrow">OPEN OPPORTUNITIES</span><h2>Programmes for you</h2></div><button className="portal-inline-link" onClick={() => onNavigate("Programmes")}>Browse <ArrowRight size={14} /></button></div>
           {availableProgrammes.slice(0, 3).map((programme) => {
-            const applied = applications.some((application) => application.programme === programme.name && application.stage !== "Returned");
-            return <div className="portal-mini-programme" key={programme.name}><span className="portal-programme-icon"><Sprout size={17} /></span><div><strong>{programme.name}</strong><small>{programme.category} · {programme.period}</small></div><button aria-label={`Apply for ${programme.name}`} disabled={applied} onClick={() => onApply(programme.name)}>{applied ? "Applied" : "Apply"}</button></div>;
+            const applied = applications.some((application) => application.programme === programme.name && !["Returned", "Returned for Correction", "Withdrawn"].includes(application.stage));
+            return (
+              <div className="portal-mini-programme" key={programme.name}>
+                <span className="portal-programme-icon"><Sprout size={17} /></span>
+                <div><strong>{programme.name}</strong><small>{programme.category} · {programme.period}</small></div>
+                <button aria-label={`Apply for ${programme.name}`} disabled={applied} onClick={() => onApply(programme.name)}>{applied ? "Applied" : "Apply"}</button>
+              </div>
+            );
           })}
           {availableProgrammes.length === 0 && <EmptyMessage icon={<Sprout size={20} />} title="No open programmes" text="Please check again later." />}
         </section>
       </div>
+
+      {uploads.length > 0 && (
+        <section className="portal-section-card" style={{ marginTop: 14 }}>
+          <div className="portal-section-heading">
+            <div><span className="portal-eyebrow">OFFICIAL PUBLICATIONS</span><h2>Latest notices &amp; documents</h2></div>
+            <button className="portal-inline-link" onClick={() => onNavigate("Notices & Files")}>View all ({uploads.length}) <ArrowRight size={14} /></button>
+          </div>
+          {uploads.slice(0, 3).map((u) => (
+            <div key={u.id} className="portal-application-row">
+              <span className="portal-programme-icon"><FolderDown size={17} /></span>
+              <div className="portal-application-copy">
+                <strong>{u.title}</strong>
+                <small>{u.category}{u.programme ? ` · ${u.programme}` : ""} <i /> {u.createdAt}</small>
+                {u.description && <span className="portal-decision-reason" style={{ color: "#526353" }}>{u.description}</span>}
+              </div>
+              {u.fileName ? (
+                <button className="portal-action-button" onClick={() => void onDownload(u)}>
+                  <Download size={14} /> Download
+                </button>
+              ) : (
+                <StatusBadge value={u.category} />
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+
       <section className="portal-tip"><ShieldCheck size={20} /><div><strong>Verification and eligibility</strong><span>Programme requirements vary. Your application is checked by authorized staff; a manual record is not a live NIN verification.</span></div></section>
     </>
   );
@@ -416,29 +589,43 @@ function ProgrammePage({ farmer, programmes, applications, onApply }: {
   applications: Application[];
   onApply: (programme: string) => void;
 }) {
-  const availableProgrammes = programmes.filter((programme) => programme.status === "Active" || programme.status === "Closing soon");
+  const availableProgrammes = programmes.filter((programme) => ["Active", "Closing soon", "Published"].includes(programme.status));
   return (
     <>
       <PageHeading eyebrow="AGRICULTURAL SUPPORT" title="Available programmes" description="Review open support opportunities and submit an application." />
       <div className="portal-programme-list">
         {availableProgrammes.map((programme) => {
-          const existing = applications.find((application) => application.programme === programme.name && application.stage !== "Returned");
-          return <article className="portal-programme-card" key={programme.name}>
-            <span className="portal-programme-icon large"><Sprout size={20} /></span>
-            <div className="portal-programme-info"><span className="portal-programme-label">{programme.category} <i /> {programme.status}</span><h2>{programme.name}</h2><p><MapPin size={14} /> Ushongo LGA <i /> {programme.period}</p><small>Eligibility and final selection are determined using the published programme rules and reviewed by authorized staff.</small></div>
-            <button className={existing ? "portal-apply-button applied" : "portal-apply-button"} disabled={Boolean(existing)} onClick={() => onApply(programme.name)}>{existing ? "Application submitted" : "Apply now"}{!existing && <ArrowRight size={15} />}</button>
-          </article>;
+          const existing = applications.find((application) => application.programme === programme.name && !["Returned", "Returned for Correction", "Withdrawn"].includes(application.stage));
+          return (
+            <article className="portal-programme-card" key={programme.name}>
+              <span className="portal-programme-icon large"><Sprout size={20} /></span>
+              <div className="portal-programme-info">
+                <span className="portal-programme-label">{programme.category} <i /> {programme.status}</span>
+                <h2>{programme.name}</h2>
+                <p><MapPin size={14} /> Ushongo LGA <i /> {programme.period} {programme.beneficiaryLimit ? <><i /> Cap: {programme.beneficiaryLimit.toLocaleString()} farmers</> : null}</p>
+                {programme.description && <small>{programme.description}</small>}
+                <small>{programme.eligibilityRules || "Eligibility and final selection are determined using the published programme rules and reviewed by authorized staff."}</small>
+              </div>
+              <button className={existing ? "portal-apply-button applied" : "portal-apply-button"} disabled={Boolean(existing)} onClick={() => onApply(programme.name)}>
+                {existing ? `Status: ${farmerStatus(existing.stage)}` : "Apply now"}{!existing && <ArrowRight size={15} />}
+              </button>
+            </article>
+          );
         })}
         {availableProgrammes.length === 0 && <div className="portal-section-card"><EmptyMessage icon={<Sprout size={20} />} title="No open programmes" text="There are no active support opportunities at the moment." /></div>}
       </div>
-      {farmer.verification !== "Verified" && <section className="portal-tip warning"><CircleHelp size={20} /><div><strong>Your verification is {farmer.verification.toLowerCase()}</strong><span>You can browse open programmes. An authorized officer may need to verify your farmer record before an application is approved.</span></div></section>}
+      {farmer.verification !== "Verified" && <section className="portal-tip warning"><CircleHelp size={20} /><div><strong>Your verification is {farmer.verification.toLowerCase()}</strong><span>You can browse open programmes and submit applications. An authorized officer must verify your farmer record before final approval.</span></div></section>}
     </>
   );
 }
 
-function ApplicationsPage({ applications, onRefresh }: { applications: Application[]; onRefresh: () => void }) {
-  const pending = applications.filter((a) => ["Submitted", "Under Review", "Officer review", "Awaiting decision"].includes(a.stage));
-  const decided = applications.filter((a) => !["Submitted", "Under Review", "Officer review", "Awaiting decision"].includes(a.stage));
+function ApplicationsPage({ applications, onRefresh, onWithdraw }: {
+  applications: Application[];
+  onRefresh: () => void;
+  onWithdraw: (reference: string) => Promise<void>;
+}) {
+  const pending = applications.filter((a) => pendingStages.has(a.stage));
+  const decided = applications.filter((a) => !pendingStages.has(a.stage));
   return (
     <>
       <PageHeading
@@ -449,19 +636,298 @@ function ApplicationsPage({ applications, onRefresh }: { applications: Applicati
       />
 
       {pending.length > 0 && (
-        <section className="portal-section-card portal-table-card">
+        <section className="portal-section-card portal-table-card" style={{ marginBottom: 14 }}>
           <div className="portal-section-heading"><div><span className="portal-eyebrow">IN PROGRESS</span><h2>{pending.length} pending</h2></div></div>
-          {pending.map((application) => <ApplicationRow key={application.reference} application={application} detailed />)}
+          {pending.map((application) => (
+            <ApplicationRow
+              key={application.reference}
+              application={application}
+              detailed
+              onWithdraw={["Submitted", "Under Review", "Returned for Correction", "Returned"].includes(application.stage) ? () => void onWithdraw(application.reference) : undefined}
+            />
+          ))}
         </section>
       )}
 
       <section className="portal-section-card portal-table-card">
-        <div className="portal-section-heading"><div><span className="portal-eyebrow">ALL APPLICATIONS</span><h2>{applications.length} record{applications.length === 1 ? "" : "s"}</h2></div></div>
-        {applications.length === 0
-          ? <EmptyMessage icon={<ClipboardList size={20} />} title="No applications yet" text="Applications you submit will appear here." />
-          : decided.map((application) => <ApplicationRow key={application.reference} application={application} detailed />)
-        }
+        <div className="portal-section-heading">
+          <div>
+            <span className="portal-eyebrow">{pending.length > 0 ? "COMPLETED & ARCHIVED" : "ALL APPLICATIONS"}</span>
+            <h2>{pending.length > 0 ? `${decided.length} record${decided.length === 1 ? "" : "s"}` : `${applications.length} record${applications.length === 1 ? "" : "s"}`}</h2>
+          </div>
+        </div>
+        {applications.length === 0 ? (
+          <EmptyMessage icon={<ClipboardList size={20} />} title="No applications yet" text="Applications you submit will appear here." />
+        ) : decided.length === 0 ? (
+          <EmptyMessage icon={<ClipboardList size={20} />} title="No completed decisions yet" text="Your pending applications are shown above while staff complete their review." />
+        ) : (
+          decided.map((application) => <ApplicationRow key={application.reference} application={application} detailed />)
+        )}
       </section>
+    </>
+  );
+}
+
+function BenefitsPage({ beneficiaries, onConfirm, onRefresh }: {
+  beneficiaries: Beneficiary[];
+  onConfirm: (id: string, outcome: "Received" | "Disputed", note?: string) => Promise<void>;
+  onRefresh: () => void;
+}) {
+  const [disputeId, setDisputeId] = useState<string | null>(null);
+  const [disputeNote, setDisputeNote] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const handleConfirm = async (id: string) => {
+    setBusyId(id);
+    try { await onConfirm(id, "Received"); } finally { setBusyId(null); }
+  };
+
+  const handleDispute = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!disputeId || !disputeNote.trim()) return;
+    setBusyId(disputeId);
+    try {
+      await onConfirm(disputeId, "Disputed", disputeNote.trim());
+      setDisputeId(null);
+      setDisputeNote("");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="BENEFICIARY RECORDS"
+        title="My approved benefits"
+        description="View your approved programme entitlements and confirm physical delivery."
+        action={<button className="portal-action-button" onClick={onRefresh}>Refresh</button>}
+      />
+      <section className="portal-section-card portal-table-card">
+        <div className="portal-section-heading"><div><span className="portal-eyebrow">ENTITLEMENTS</span><h2>{beneficiaries.length} approved record{beneficiaries.length === 1 ? "" : "s"}</h2></div></div>
+        {beneficiaries.length === 0 ? (
+          <EmptyMessage icon={<ShieldCheck size={20} />} title="No approved benefits yet" text="Once an application is approved by the LGA Administrator, your entitlement record will appear here." />
+        ) : (
+          beneficiaries.map((b) => (
+            <div key={b.id} className="portal-application-row detailed">
+              <span className="portal-programme-icon"><ShieldCheck size={17} /></span>
+              <div className="portal-application-copy">
+                <strong>{b.programme}</strong>
+                <small>{b.id} <i /> Approved {b.approved} <i /> {b.entitlement}</small>
+                {b.farmerNote && <span className="portal-decision-reason" style={{ color: b.distribution === "Disputed" ? "#b45309" : "#15803d" }}>Note: {b.farmerNote}</span>}
+                {b.anchorHash && (
+                  <span className="portal-ledger-chip" title={b.anchorHash}>
+                    <Link2 size={12} /> Ledger proof {b.anchorHash.slice(0, 14)}… ({b.anchorStatus === "CONFIRMED" ? "On-chain" : "Anchored"})
+                  </span>
+                )}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <StatusBadge value={b.distribution} />
+                {(b.distribution === "Awaiting distribution" || b.distribution === "Scheduled") && (
+                  <>
+                    <button
+                      className="approve-button"
+                      disabled={busyId === b.id}
+                      onClick={() => void handleConfirm(b.id)}
+                    >
+                      {busyId === b.id ? "Saving..." : "Confirm received"}
+                    </button>
+                    <button
+                      className="decline-button"
+                      disabled={busyId === b.id}
+                      onClick={() => { setDisputeId(b.id); setDisputeNote(""); }}
+                    >
+                      Report issue
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </section>
+
+      {disputeId && (
+        <section className="portal-section-card" style={{ marginTop: 14 }}>
+          <div className="portal-section-heading"><div><span className="portal-eyebrow">DELIVERY DISPUTE</span><h2>Report an issue with {disputeId}</h2></div></div>
+          <form className="portal-form" onSubmit={(e) => void handleDispute(e)}>
+            <label>
+              Describe the delivery issue
+              <input required value={disputeNote} onChange={(e) => setDisputeNote(e.target.value)} placeholder="e.g. Received fewer fertilizer bags than listed, or delivery did not arrive." />
+            </label>
+            <div className="portal-form-actions">
+              <button type="button" className="portal-cancel-button" onClick={() => setDisputeId(null)}>Cancel</button>
+              <button type="submit" className="portal-primary-submit" disabled={busyId === disputeId || !disputeNote.trim()}>Submit dispute</button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section className="portal-tip"><AlertTriangle size={20} /><div><strong>Dual confirmation</strong><span>Only confirm receipt after you physically receive your agricultural inputs or support. Disputed records are flagged for officer follow-up.</span></div></section>
+    </>
+  );
+}
+
+function formatPortalBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function NoticesPage({ uploads, onDownload, onRefresh }: {
+  uploads: UploadItem[];
+  onDownload: (upload: UploadItem) => Promise<void>;
+  onRefresh: () => void;
+}) {
+  const [catFilter, setCatFilter] = useState("All");
+  const visible = uploads.filter((u) => catFilter === "All" || u.category === catFilter);
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="OFFICIAL CIRCULARS & FILES"
+        title="Notices & downloads"
+        description="Official announcements, programme guides, distribution schedules, and documents published by LGA administrators."
+        action={<button className="portal-action-button" onClick={onRefresh}>Refresh</button>}
+      />
+      <div className="portal-filter-bar">
+        {["All", "Announcement", "Programme guide", "Distribution schedule", "Eligibility circular", "Form / Template"].map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            className={`portal-filter-chip ${catFilter === cat ? "active" : ""}`}
+            onClick={() => setCatFilter(cat)}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+      <div className="portal-programme-list">
+        {visible.map((u) => (
+          <article className="portal-programme-card" key={u.id}>
+            <span className="portal-programme-icon large"><FolderDown size={20} /></span>
+            <div className="portal-programme-info">
+              <span className="portal-programme-label">{u.category}{u.programme ? <> <i /> {u.programme}</> : null}</span>
+              <h2>{u.title}</h2>
+              <p>{u.id} <i /> Published {u.createdAt} <i /> By {u.uploadedBy}</p>
+              {u.description && <small>{u.description}</small>}
+              {u.fileName && (
+                <small style={{ color: "#216d42", fontWeight: 600 }}>
+                  Attachment: {u.fileName} ({formatPortalBytes(u.sizeBytes)}){u.sha256Hash ? ` · SHA-256 #${u.sha256Hash.slice(0, 10)}` : ""}
+                </small>
+              )}
+            </div>
+            {u.fileName && (
+              <button className="portal-apply-button" onClick={() => void onDownload(u)}>
+                <Download size={15} /> Download file
+              </button>
+            )}
+          </article>
+        ))}
+        {visible.length === 0 && (
+          <div className="portal-section-card">
+            <EmptyMessage icon={<FolderDown size={20} />} title="No notices or files published yet" text="Any guides, circulars, or files uploaded by ASMS staff will appear here immediately." />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ComplaintsPage({ complaints, onSubmit }: {
+  complaints: Complaint[];
+  onSubmit: (payload: { subject: string; category: Complaint["category"]; priority: Complaint["priority"]; description: string }) => Promise<void>;
+}) {
+  const [subject, setSubject] = useState("");
+  const [category, setCategory] = useState<Complaint["category"]>("Distribution");
+  const [priority, setPriority] = useState<Complaint["priority"]>("Medium");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!subject.trim()) {
+      setError("Enter a subject for your complaint.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSubmit({ subject: subject.trim(), category, priority, description: description.trim() });
+      setSubject("");
+      setDescription("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to submit complaint.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <PageHeading eyebrow="SUPPORT & ACCOUNTABILITY" title="Complaints & feedback" description="Report application, distribution, or conduct issues to LGA staff." />
+      <div className="portal-home-grid">
+        <section className="portal-section-card">
+          <div className="portal-section-heading"><div><span className="portal-eyebrow">NEW REPORT</span><h2>Submit a complaint</h2></div></div>
+          <form className="portal-form" onSubmit={(e) => void submit(e)}>
+            <label>Subject<input required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Short summary of the issue" /></label>
+            <div className="portal-form-row">
+              <label>
+                Category
+                <select value={category} onChange={(e) => setCategory(e.target.value as Complaint["category"])}>
+                  <option>Application decision</option>
+                  <option>Distribution</option>
+                  <option>Officer conduct</option>
+                  <option>Programme rules</option>
+                  <option>Fraud</option>
+                  <option>Other</option>
+                </select>
+              </label>
+              <label>
+                Priority
+                <select value={priority} onChange={(e) => setPriority(e.target.value as Complaint["priority"])}>
+                  <option>Low</option>
+                  <option>Medium</option>
+                  <option>High</option>
+                  <option>Critical</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Details
+              <textarea
+                style={{ width: "100%", padding: 10, border: "1px solid #dfe6dc", borderRadius: 6, fontSize: 12, minHeight: 82 }}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Provide dates, programme names, or officer/ward details to help investigate..."
+              />
+            </label>
+            {error && <div className="portal-form-error" role="alert">{error}</div>}
+            <button type="submit" className="portal-primary-submit" disabled={busy}>{busy ? "Submitting..." : "Submit complaint"} <ArrowRight size={15} /></button>
+          </form>
+        </section>
+
+        <section className="portal-section-card">
+          <div className="portal-section-heading"><div><span className="portal-eyebrow">YOUR SUBMISSIONS</span><h2>{complaints.length} complaint{complaints.length === 1 ? "" : "s"}</h2></div></div>
+          {complaints.length === 0 ? (
+            <EmptyMessage icon={<MessageSquareWarning size={20} />} title="No complaints submitted" text="Any complaints you submit will appear here with status updates." />
+          ) : (
+            complaints.map((c) => (
+              <div key={c.id} className="portal-application-row detailed">
+                <span className="portal-programme-icon"><MessageSquareWarning size={17} /></span>
+                <div className="portal-application-copy">
+                  <strong>{c.subject}</strong>
+                  <small>{c.reference} <i /> {c.category} <i /> {c.submitted}</small>
+                  {c.resolution && <span className="portal-decision-reason">Resolution: {c.resolution}</span>}
+                </div>
+                <StatusBadge value={c.status} />
+              </div>
+            ))
+          )}
+        </section>
+      </div>
     </>
   );
 }
@@ -471,18 +937,22 @@ function FarmPage({ farmer, onSave }: {
   onSave: (farmer: Farmer) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<FarmerFormData>(() => ({
-    name: farmer.name,
-    email: farmer.email ?? "",
-    phone: farmer.phone,
-    community: farmer.community,
-    farmLocation: farmer.farmLocation ?? "",
-    farmSize: farmer.farmSize ? String(farmer.farmSize) : "",
-    farmingType: farmer.farmingType ?? "",
-    crops: farmer.crops?.join(", ") ?? "",
+  const toForm = (f: Farmer): FarmerFormData => ({
+    name: f.name,
+    email: f.email ?? "",
+    phone: f.phone,
+    community: f.community,
+    farmLocation: f.farmLocation ?? "",
+    farmSize: f.farmSize ? String(f.farmSize) : "",
+    farmingType: f.farmingType ?? "",
+    crops: f.crops?.join(", ") ?? "",
     password: "",
     confirmPassword: "",
-  }));
+  });
+  const [form, setForm] = useState<FarmerFormData>(() => toForm(farmer));
+  useEffect(() => {
+    setForm(toForm(farmer));
+  }, [farmer]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const save = async (event: FormEvent) => {
@@ -536,7 +1006,7 @@ function FarmPage({ farmer, onSave }: {
           <div className="portal-form-row"><label>Farm size (hectares)<input type="number" min="0.1" step="0.1" value={form.farmSize} onChange={(event) => update("farmSize", event.target.value)} /></label><label>Farming type<input value={form.farmingType} onChange={(event) => update("farmingType", event.target.value)} /></label></div>
           <label>Crops cultivated<input value={form.crops} onChange={(event) => update("crops", event.target.value)} /><small>Separate crop names with commas.</small></label>
           {error && <div className="portal-form-error" role="alert">{error}</div>}
-          <div className="portal-form-actions"><button type="button" className="portal-cancel-button" onClick={() => { setEditing(false); setError(""); }}>Cancel</button><button className="portal-primary-submit" type="submit" disabled={saving}>{saving ? "Saving..." : "Save profile"} <CheckCircle2 size={16} /></button></div>
+          <div className="portal-form-actions"><button type="button" className="portal-cancel-button" onClick={() => { setForm(toForm(farmer)); setEditing(false); setError(""); }}>Cancel</button><button className="portal-primary-submit" type="submit" disabled={saving}>{saving ? "Saving..." : "Save profile"} <CheckCircle2 size={16} /></button></div>
         </form> : <div className="portal-profile-details">
           <ProfileField label="Email address" value={farmer.email || "Not provided"} />
           <ProfileField label="Phone number" value={farmer.phone} />
@@ -552,18 +1022,24 @@ function FarmPage({ farmer, onSave }: {
   );
 }
 
-function NotificationsPage({ notifications, onRead }: {
+function NotificationsPage({ notifications, onRead, onReadAll }: {
   notifications: Notification[];
   onRead: (id: string) => void;
+  onReadAll: () => void;
 }) {
   const unread = notifications.filter((n) => !n.read);
   const read = notifications.filter((n) => n.read);
   return (
     <>
-      <PageHeading eyebrow="ACCOUNT UPDATES" title="Notifications" description="Updates about your applications and account from ASMS staff." />
+      <PageHeading
+        eyebrow="ACCOUNT UPDATES"
+        title="Notifications"
+        description="Updates about your applications, verification, and complaints from ASMS staff."
+        action={unread.length > 0 ? <button className="portal-action-button" onClick={onReadAll}>Mark all read</button> : undefined}
+      />
 
       {unread.length > 0 && (
-        <section className="portal-section-card portal-notification-list">
+        <section className="portal-section-card portal-notification-list" style={{ marginBottom: 14 }}>
           <div className="portal-section-heading"><div><span className="portal-eyebrow">UNREAD</span><h2>{unread.length} new</h2></div></div>
           {unread.map((n) => (
             <div key={n.id} className="portal-notification portal-notif-unread">
@@ -578,19 +1054,22 @@ function NotificationsPage({ notifications, onRead }: {
       )}
 
       <section className="portal-section-card portal-notification-list">
-        <div className="portal-section-heading"><div><span className="portal-eyebrow">ALL NOTIFICATIONS</span><h2>{notifications.length} total</h2></div></div>
-        {notifications.length === 0
-          ? <EmptyMessage icon={<Bell size={20} />} title="No notifications yet" text="Updates from ASMS staff will appear here." />
-          : read.map((n) => (
-              <div key={n.id} className="portal-notification">
-                <span className={`portal-programme-icon notif-${n.type}`}>
-                  {n.type === "success" ? <CheckCircle2 size={17} /> : n.type === "warning" ? <CircleHelp size={17} /> : <Bell size={17} />}
-                </span>
-                <div><strong>{n.title}</strong><small>{n.message}</small><span className="portal-notif-time">{n.createdAt}</span></div>
-                <StatusBadge value={n.type === "success" ? "Approved" : n.type === "warning" ? "Attention" : "Info"} />
-              </div>
-            ))
-        }
+        <div className="portal-section-heading"><div><span className="portal-eyebrow">HISTORY</span><h2>{read.length} read</h2></div></div>
+        {notifications.length === 0 ? (
+          <EmptyMessage icon={<Bell size={20} />} title="No notifications yet" text="Updates from ASMS staff will appear here." />
+        ) : read.length === 0 ? (
+          <EmptyMessage icon={<Bell size={20} />} title="All caught up" text="Dismissed notifications will appear in history." />
+        ) : (
+          read.map((n) => (
+            <div key={n.id} className="portal-notification">
+              <span className={`portal-programme-icon notif-${n.type}`}>
+                {n.type === "success" ? <CheckCircle2 size={17} /> : n.type === "warning" ? <CircleHelp size={17} /> : <Bell size={17} />}
+              </span>
+              <div><strong>{n.title}</strong><small>{n.message}</small><span className="portal-notif-time">{n.createdAt}</span></div>
+              <StatusBadge value={n.type === "success" ? "Approved" : n.type === "warning" ? "Attention" : "Info"} />
+            </div>
+          ))
+        )}
       </section>
     </>
   );
@@ -606,7 +1085,11 @@ function Metric({ title, value, icon, detail, tone }: {
   return <article className="portal-metric"><span className={`portal-metric-icon ${tone}`}>{icon}</span><span className="portal-metric-title">{title}</span><strong>{value}</strong><small>{detail}</small></article>;
 }
 
-function ApplicationRow({ application, detailed = false }: { application: Application; detailed?: boolean }) {
+function ApplicationRow({ application, detailed = false, onWithdraw }: {
+  application: Application;
+  detailed?: boolean;
+  onWithdraw?: () => void;
+}) {
   const status = farmerStatus(application.stage);
   return (
     <div className={detailed ? "portal-application-row detailed" : "portal-application-row"}>
@@ -620,7 +1103,12 @@ function ApplicationRow({ application, detailed = false }: { application: Applic
           </span>
         )}
       </div>
-      <StatusBadge value={status} />
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <StatusBadge value={status} />
+        {onWithdraw && (
+          <button className="decline-button" onClick={onWithdraw}>Withdraw</button>
+        )}
+      </div>
     </div>
   );
 }
@@ -639,9 +1127,8 @@ function EmptyMessage({ icon, title, text }: { icon: React.ReactNode; title: str
 
 function StatusBadge({ value }: { value: string }) {
   const normalized = value.toLowerCase();
-  const tone = normalized.includes("verified") && !normalized.includes("not") || normalized.includes("approved") || normalized.includes("received") ? "good"
-    : normalized.includes("review") || normalized.includes("pending") || normalized.includes("awaiting") ? "pending"
-    : normalized.includes("not verified") || normalized.includes("returned") ? "neutral"
+  const tone = (normalized.includes("verified") && !normalized.includes("not")) || normalized.includes("approved") || normalized.includes("received") || normalized.includes("resolved") ? "good"
+    : normalized.includes("review") || normalized.includes("pending") || normalized.includes("awaiting") || normalized.includes("submitted") || normalized.includes("recommended") || normalized.includes("scheduled") || normalized.includes("investigat") ? "pending"
     : "neutral";
   return <span className={`portal-status ${tone}`}><i />{value}</span>;
 }
@@ -649,7 +1136,7 @@ function StatusBadge({ value }: { value: string }) {
 function farmerStatus(stage: Application["stage"]): string {
   if (stage === "Submitted") return "Submitted";
   if (stage === "Under Review" || stage === "Officer review") return "Under review";
-  if (stage === "Awaiting decision") return "Awaiting decision";
+  if (stage === "Recommended" || stage === "Awaiting decision") return "Recommended";
   if (stage === "Approved") return "Approved";
   if (stage === "Rejected") return "Not approved";
   if (stage === "Waitlisted") return "Waitlisted";
@@ -663,5 +1150,5 @@ function normalizePhone(phone: string): string {
 }
 
 function initials(name: string): string {
-  return name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase();
+  return name.split(/\s+/).filter(Boolean).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "FM";
 }
