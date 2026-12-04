@@ -204,14 +204,6 @@ function App() {
 
   useEffect(() => () => { if (toastTimer.current !== undefined) window.clearTimeout(toastTimer.current); }, []);
 
-  const openWorkspace = (target: "admin" | "farmer") => {
-    const nextPath = target === "farmer" ? "/farmer" : "/";
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState(null, "", nextPath);
-    }
-    setWorkspace(target);
-    setMobileNav(false);
-  };
   const navigate = (s: Section) => { setSection(s); setSearch(""); setMobileNav(false); };
   const signOut = async () => {
     try {
@@ -244,7 +236,7 @@ function App() {
   if (authLoading) return <AuthLoading />;
   if (workspace === "farmer") {
     if (authUser && authUser.role !== "farmer") {
-      return <RoleDenied onSignOut={() => setAuthUser(null)} onSwitchPortal={() => openWorkspace("admin")} switchLabel="Open Staff Portal" />;
+      return <RoleDenied onSignOut={() => setAuthUser(null)} />;
     }
     if (authUser?.mustChangePassword) return <ChangePasswordScreen user={authUser} onChanged={setAuthUser} />;
     return (
@@ -252,19 +244,17 @@ function App() {
         user={authUser}
         onSignedIn={setAuthUser}
         onSignedOut={() => setAuthUser(null)}
-        onOpenStaffWorkspace={() => openWorkspace("admin")}
       />
     );
   }
   if (authUser?.role === "farmer") {
-    return <RoleDenied onSignOut={() => setAuthUser(null)} onSwitchPortal={() => openWorkspace("farmer")} switchLabel="Open Farmer Portal" />;
+    return <RoleDenied onSignOut={() => setAuthUser(null)} />;
   }
   if (authUser?.mustChangePassword) return <ChangePasswordScreen user={authUser} onChanged={setAuthUser} />;
   if (!authUser) {
     return (
       <StaffSignIn
         onSignedIn={setAuthUser}
-        onOpenFarmerPortal={() => openWorkspace("farmer")}
         needsAdminSetup={needsAdminSetup}
         onAdminSetupComplete={() => setNeedsAdminSetup(false)}
         notice={authError ? `Account service error: ${authError}` : undefined}
@@ -677,7 +667,6 @@ function App() {
               <span>Published uploads &amp; notices sync automatically to registered farmers.</span>
             </div>
             <div className="modal-actions">
-              <button className="button button-secondary" onClick={() => { setSettingsOpen(false); openWorkspace("farmer"); }}>Open Farmer Portal</button>
               <button className="button button-secondary" onClick={() => setSettingsOpen(false)}>Close</button>
               <button className="button button-primary" onClick={() => { setSettingsOpen(false); void signOut(); }}><LogOut size={15} />Sign out</button>
             </div>
@@ -691,7 +680,7 @@ function App() {
             <div className="modal-heading"><div><div className="modal-icon"><CircleHelp size={19} /></div><h2 id="help-title">Help</h2></div><button className="icon-button" aria-label="Close" onClick={() => setHelpOpen(false)}><X size={19} /></button></div>
             <div className="settings-content">
               <strong>ASMS Staff &amp; Farmer Workflows</strong>
-              <span>Farmers register and apply via <strong>/farmer</strong>. Agricultural officers verify farmer records and recommend applications. LGA Administrators issue final approvals, which automatically create beneficiary entitlements and notify the farmer.</span>
+              <span>Agricultural officers verify farmer records and recommend applications. LGA Administrators issue final approvals, which automatically create beneficiary entitlements and notify the farmer.</span>
             </div>
             <div className="modal-notice"><ShieldCheck size={15} /><span>SMS, external NIN verification, and bank disbursement require authorized government integrations.</span></div>
             <div className="modal-actions"><button className="button button-primary" onClick={() => setHelpOpen(false)}>Got it</button></div>

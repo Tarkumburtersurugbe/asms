@@ -79,12 +79,10 @@ export default function FarmerPortal({
   user,
   onSignedIn,
   onSignedOut,
-  onOpenStaffWorkspace,
 }: {
   user: AuthUser | null;
   onSignedIn: (user: AuthUser) => void;
   onSignedOut: () => void;
-  onOpenStaffWorkspace?: () => void;
 }) {
   const [entryMode, setEntryMode] = useState<EntryMode>("welcome");
   const [page, setPage] = useState<PortalPage>("Dashboard");
@@ -213,7 +211,6 @@ export default function FarmerPortal({
         mode={entryMode}
         onModeChange={setEntryMode}
         onSignedIn={completeSignIn}
-        onOpenStaffWorkspace={onOpenStaffWorkspace}
       />
     );
   }
@@ -319,7 +316,6 @@ export default function FarmerPortal({
       </main>
       <footer className="portal-footer">
         <span>ASMS Farmer Portal · Ushongo Local Government Area</span>
-        {onOpenStaffWorkspace && <button type="button" onClick={onOpenStaffWorkspace}>Staff administration <ArrowRight size={13} /></button>}
       </footer>
     </div>
   );
@@ -329,12 +325,10 @@ function PortalAccess({
   mode,
   onModeChange,
   onSignedIn,
-  onOpenStaffWorkspace,
 }: {
   mode: EntryMode;
   onModeChange: (mode: EntryMode) => void;
   onSignedIn: (user: AuthUser) => void;
-  onOpenStaffWorkspace?: () => void;
 }) {
   return (
     <div className="farmer-portal portal-access">
@@ -368,7 +362,6 @@ function PortalAccess({
       </main>
       <footer className="portal-footer access-footer">
         <span>ASMS Farmer Portal · Ushongo Local Government Area</span>
-        {onOpenStaffWorkspace && <button type="button" onClick={onOpenStaffWorkspace}>Staff administration <ArrowRight size={13} /></button>}
       </footer>
     </div>
   );

@@ -5,13 +5,11 @@ import { apiRequest, isAuthUser } from "./auth";
 
 export function StaffSignIn({
   onSignedIn,
-  onOpenFarmerPortal,
   needsAdminSetup = false,
   onAdminSetupComplete,
   notice,
 }: {
   onSignedIn: (user: AuthUser) => void;
-  onOpenFarmerPortal?: () => void;
   needsAdminSetup?: boolean;
   onAdminSetupComplete?: () => void;
   notice?: string;
@@ -81,11 +79,6 @@ export function StaffSignIn({
             <small>ADMINISTRATION PORTAL</small>
           </span>
         </div>
-        {onOpenFarmerPortal && (
-          <button type="button" className="portal-text-button" onClick={onOpenFarmerPortal}>
-            Open Farmer Portal <ArrowRight size={15} />
-          </button>
-        )}
       </header>
       <main className="auth-card">
         <div className="auth-icon"><ShieldCheck size={20} /></div>
@@ -189,12 +182,8 @@ export function ChangePasswordScreen({ user, onChanged }: { user: AuthUser; onCh
 
 export function RoleDenied({
   onSignOut,
-  onSwitchPortal,
-  switchLabel,
 }: {
   onSignOut: () => void;
-  onSwitchPortal?: () => void;
-  switchLabel?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -218,22 +207,12 @@ export function RoleDenied({
       </header>
       <main className="auth-card">
         <div className="auth-icon denied"><ShieldCheck size={20} /></div>
-        <span className="auth-eyebrow">SEPARATE PORTAL</span>
-        <h1>Access not permitted</h1>
-        <p>Your signed-in account belongs to a different portal and cannot access this workspace.</p>
+        <span className="auth-eyebrow">ACCESS NOT PERMITTED</span>
+        <h1>Wrong portal</h1>
+        <p>Your account does not belong to this workspace. Sign out and use the correct portal.</p>
         {error && <div className="auth-error" role="alert" style={{ marginTop: 14 }}>{error}</div>}
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 18 }}>
-          {onSwitchPortal && (
-            <button className="auth-submit" onClick={onSwitchPortal}>
-              {switchLabel || "Go to your portal"} <ArrowRight size={16} />
-            </button>
-          )}
-          <button
-            className="auth-submit"
-            style={onSwitchPortal ? { background: "#fff", color: "#246b45", border: "1px solid #d5e3cf" } : undefined}
-            onClick={signOut}
-            disabled={busy}
-          >
+          <button className="auth-submit" onClick={signOut} disabled={busy}>
             {busy ? "Signing out..." : "Sign out"} <ArrowRight size={16} />
           </button>
         </div>
