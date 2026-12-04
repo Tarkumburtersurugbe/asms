@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: asms-api-tarkumburtersurugbe
+    runtime: node
+    region: frankfurt
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: asms-sqlite-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ASMS_DB_PATH
+        value: /var/data/asms.sqlite
+      - key: ASMS_WEB_ORIGINS
+        value: https://asms-blush.vercel.app
