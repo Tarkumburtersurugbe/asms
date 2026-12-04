@@ -4,7 +4,9 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 
-const databasePath = path.resolve(process.env.ASMS_DB_PATH || "server/data/asms.sqlite");
+const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+const defaultDbPath = isVercel ? "/tmp/asms-data/asms.sqlite" : "server/data/asms.sqlite";
+const databasePath = path.resolve(process.env.ASMS_DB_PATH || defaultDbPath);
 export const uploadDirectory = path.resolve(path.dirname(databasePath), "uploads");
 fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
 fs.mkdirSync(uploadDirectory, { recursive: true, mode: 0o700 });

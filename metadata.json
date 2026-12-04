@@ -1,5 +1,8 @@
 {
   "name": "ASMS",
   "description": "Agricultural Subsidy Management System for Ushongo LGA.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

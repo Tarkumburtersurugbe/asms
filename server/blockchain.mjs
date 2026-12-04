@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { ethers } from "ethers";
 import solc from "solc";
 import { db, formatDateTime, recordAudit } from "./database.mjs";
 
-const contractPath = path.resolve("blockchain/contracts/ASMSRegistry.sol");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const contractPath = path.resolve(__dirname, "../blockchain/contracts/ASMSRegistry.sol");
 
 let cachedCompilation = null;
 
