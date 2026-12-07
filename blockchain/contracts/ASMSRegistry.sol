@@ -1,11 +1,5 @@
-// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/**
- * @title ASMSRegistry
- * @notice Tamper-evident registry for Ushongo LGA Agricultural Subsidy Management System (ASMS).
- *         Stores only pseudonymous references and Keccak-256 evidence hashes — never farmer PII.
- */
 contract ASMSRegistry {
     bytes32 public constant DEFAULT_ADMIN_ROLE = 0x00;
     bytes32 public constant LGA_ADMIN_ROLE = keccak256("LGA_ADMIN_ROLE");
@@ -234,9 +228,6 @@ contract ASMSRegistry {
         );
     }
 
-    /**
-     * @notice Anchors an approved beneficiary decision using pseudonymous references only (zero PII).
-     */
     function anchorBeneficiaryApproval(
         bytes32 applicationRefHash,
         bytes32 programmeRef,
@@ -306,9 +297,6 @@ contract ASMSRegistry {
         emit DistributionAnchored(batchRef, programmeRef, evidenceHash, beneficiaryCount, msg.sender, block.timestamp);
     }
 
-    /**
-     * @notice Appends an auditable correction without deleting the original batch anchor.
-     */
     function recordDistributionCorrection(
         bytes32 batchRef,
         bytes32 correctedHash,

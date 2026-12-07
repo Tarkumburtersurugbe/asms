@@ -242,7 +242,6 @@ try {
   throw new Error(`Unable to secure the ASMS database file at ${databasePath}.`, { cause: error });
 }
 
-// Safe additive migrations for pre-existing SQLite databases
 const applicationMigrations = [
   "ALTER TABLE applications ADD COLUMN decision_reason TEXT",
   "ALTER TABLE applications ADD COLUMN reviewed_by TEXT",
@@ -257,11 +256,9 @@ for (const stmt of applicationMigrations) {
   try {
     db.exec(stmt);
   } catch {
-    // Column already exists
   }
 }
 
-// Migrate applications table CHECK constraint if older schema lacked 'Recommended'
 try {
   const tableInfo = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'").get();
   if (tableInfo?.sql && !tableInfo.sql.includes("'Recommended'")) {
@@ -291,10 +288,8 @@ try {
     `);
   }
 } catch {
-  // Already migrated
 }
 
-// Seed default programmes once if table is empty
 const programmeCount = db.prepare("SELECT COUNT(*) AS count FROM programmes").get().count;
 if (programmeCount === 0) {
   const now = new Date().toISOString();
@@ -337,7 +332,6 @@ if (programmeCount === 0) {
   );
 }
 
-// Ensure any existing Approved applications have matching beneficiary rows
 const unlinkedApproved = db.prepare(`
   SELECT a.reference, a.farmer_id, a.programme, a.submitted
   FROM applications a

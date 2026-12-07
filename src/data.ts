@@ -1,4 +1,3 @@
-// Types only — all data is loaded from the API
 
 export type Section =
   | "Overview"

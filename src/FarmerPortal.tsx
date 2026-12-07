@@ -129,7 +129,6 @@ export default function FarmerPortal({
     try {
       await apiRequest<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
     } catch {
-      // Clear local state even if server session already expired
     } finally {
       setDashboard(null);
       setEntryMode("welcome");
@@ -238,14 +237,14 @@ export default function FarmerPortal({
     try {
       await apiRequest(`/api/farmer/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" });
       setDashboard((d) => d ? { ...d, notifications: d.notifications.map((n) => n.id === id ? { ...n, read: true } : n) } : d);
-    } catch { /* ignore */ }
+    } catch {}
   };
 
   const markAllNotifsRead = async () => {
     try {
       await apiRequest("/api/farmer/notifications/read-all", { method: "PATCH" });
       setDashboard((d) => d ? { ...d, notifications: d.notifications.map((n) => ({ ...n, read: true })) } : d);
-    } catch { /* ignore */ }
+    } catch {}
   };
 
   const openPage = (next: PortalPage) => {
@@ -430,7 +429,6 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
   onSignedIn: (user: AuthUser) => void;
   onModeChange: (mode: EntryMode) => void;
 }) {
-  // Step 1: collect email + send OTP; Step 2: enter OTP; Step 3: fill full form
   const [step, setStep] = useState<"email" | "otp" | "details">("email");
   const [emailInput, setEmailInput] = useState("");
   const [verificationId, setVerificationId] = useState("");
@@ -515,7 +513,6 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
         <p>{step === "email" ? "Start with your email address." : step === "otp" ? "Check your email for a 6-digit code." : "Complete your farm details."}</p>
       </div>
 
-      {/* Step indicator */}
       <div className="portal-steps">
         {["Verify email", "Enter code", "Your details"].map((label, i) => (
           <div key={label} className={`portal-step ${i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "done" : i === (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "active" : ""}`}>
@@ -1225,7 +1222,6 @@ function normalizePhone(phone: string): string {
 
 function validateNigerianPhone(phone: string): { valid: boolean; message: string; normalized: string } {
   const digits = phone.replace(/\D/g, "");
-  // Nigerian numbers: +234XXXXXXXXXX (13 digits) or 0XXXXXXXXXX (11 digits, starts with 0)
   if (digits.startsWith("234")) {
     if (digits.length !== 13 || !/^[23789]/.test(digits.slice(3, 4))) {
       return { valid: false, message: "Enter a valid Nigerian phone number (e.g. +234 803 555 0123).", normalized: digits };

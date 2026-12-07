@@ -13,7 +13,6 @@ const waitForApi = async () => {
       const response = await fetch(`http://${apiHost}:${apiPort}/api/health`, { signal: AbortSignal.timeout(1000) });
       if (response.ok) return;
     } catch {
-      // API not listening yet; keep waiting.
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }

@@ -1,7 +1,5 @@
 import nodemailer from "nodemailer";
 
-// Configure from environment. If SMTP is not configured, codes fall back to
-// console output (development mode) so registration still works locally.
 const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
 const transporter = smtpConfigured
