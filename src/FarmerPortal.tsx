@@ -20,7 +20,6 @@ import {
   ShieldCheck,
   Sprout,
   UserRound,
-  X,
 } from "lucide-react";
 import type { Application, Beneficiary, Complaint, Farmer, Notification, Programme, UploadItem } from "./data";
 import type { AuthUser } from "./auth";

@@ -1,6 +1,6 @@
 # ASMS
 
-ASMS is a React/Vite application with a local Express API and SQLite database. It has separate staff and farmer workspaces, with server-side role checks protecting their routes and data.
+ASMS is a React/Vite application with an Express API in `backend/` and a SQLite database. It has separate staff and farmer workspaces, with server-side role checks protecting their routes and data. The separate NestJS API in `apps/api` is not used by the current web deployment.
 
 ## Run locally
 
@@ -11,13 +11,13 @@ npm run create-admin
 npm run dev
 ```
 
-`npm run create-admin` prompts for the first administrator email and a hidden password (12–128 characters). It can only create the initial administrator; it does not add a default account or password. Then open `http://127.0.0.1:5173/` for the staff workspace or `http://127.0.0.1:5173/farmer` for the farmer portal. Both are served locally; `/api` requests are proxied to the API.
+`npm run create-admin` prompts for the first administrator email and a hidden password (12–128 characters). It can only create the initial administrator; it does not add a default account or password. Then open `http://127.0.0.1:5173/` for the staff workspace or `http://127.0.0.1:5173/farmer` for the farmer portal. The API listens on port `3001`; Vite proxies `/api` requests to it.
 
 The repository-root `.env` is the single environment file for both the local Express API and the optional NestJS API in `apps/api`. Their PostgreSQL connections use separate `DATABASE_URL` and `ASMS_API_DATABASE_URL` settings.
 
 Farmer passwords must be 6–8 characters, including passwords set by an administrator or changed at first sign-in. Admins can register farmer accounts from the staff workspace. New accounts require an email address, contact and farm details, and a temporary password. Give the farmer their generated Farmer ID and temporary password privately; they must choose a new password at first sign-in. Farmers can also register at `/farmer` and sign in with their email or Farmer ID and password. Existing farmers can add an email from **My farm**; until then, they can continue using their Farmer ID.
 
-The SQLite database defaults to `server/data/asms.sqlite`. Set `ASMS_DB_PATH` in `.env` to use a different file. The database directory is excluded from version control.
+The SQLite database defaults to `server/data/asms.sqlite` to preserve existing local data after the API source move. Set `ASMS_DB_PATH` in `.env` to use a different file. The database directory is excluded from version control.
 
 The initial-admin command is provided for the first administrator. Additional staff accounts can be provisioned from the staff workspace (Staff section, administrator accounts only) or with `npm run create-staff`, which prompts for the account email, role and a hidden temporary password (12–128 characters). Staff must choose a new password at first sign-in.
 

@@ -1,4 +1,4 @@
-import app from "../server/index.mjs";
+import app from "../backend/index.mjs";
 
 export default function handler(req, res) {
   if (typeof req.url === "string" && (req.url === "/api/index" || req.url.startsWith("/api/index?"))) {
