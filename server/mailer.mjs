@@ -1,0 +1,51 @@
+import nodemailer from "nodemailer";
+
+// Configure from environment. If SMTP is not configured, codes fall back to
+// console output (development mode) so registration still works locally.
+const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+
+const transporter = smtpConfigured
+  ? nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: process.env.SMTP_SECURE === "true",
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    })
+  : null;
+
+export function isMailerConfigured() {
+  return smtpConfigured;
+}
+
+export async function sendVerificationEmail(toEmail, code, purpose = "registration") {
+  const subject = "ASMS — verify your email";
+  const text = `Your ASMS verification code is: ${code}
+
+This code expires in 15 minutes. If you did not request it, ignore this email.`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e9df;border-radius:10px">
+      <h2 style="color:#17613d;margin:0 0 8px">ASMS Farmer Portal</h2>
+      <p style="color:#4a5548;margin:0 0 20px">Use this code to verify your email address:</p>
+      <div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#17613d;background:#edf5e9;padding:16px;text-align:center;border-radius:8px;margin:0 0 20px">${code}</div>
+      <p style="color:#8a948b;font-size:12px;margin:0">This code expires in 15 minutes. If you did not request it, ignore this email.</p>
+    </div>`;
+
+  if (!smtpConfigured) {
+    console.log(`[DEV MAIL] Verification code for ${toEmail} (${purpose}): ${code}`);
+    return { delivered: false, devMode: true };
+  }
+
+  try {
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: toEmail,
+      subject,
+      text,
+      html,
+    });
+    return { delivered: true };
+  } catch (error) {
+    console.error("Failed to send verification email:", error.message);
+    throw error;
+  }
+}

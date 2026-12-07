@@ -30,6 +30,7 @@ import {
   validatePassword,
   verifyPassword,
 } from "./passwords.mjs";
+import { isMailerConfigured, sendVerificationEmail } from "./mailer.mjs";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -544,10 +545,105 @@ app.get("/api/mobile/auth/session", requestUser, requireRole("farmer"), (req, re
   res.json({ user: publicUser(userById.get(req.auth.user_id)) });
 });
 
+// ── Email verification ────────────────────────────────────────────────────────
+// Step 1: farmer provides their email, server sends a 6-digit OTP
+app.post("/api/verify/email/send", async (req, res, next) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+    if (!enforceLimit(req, res, "otp-send", 5, 15 * 60 * 1000)) return;
+
+    // Clean expired codes
+    db.prepare("DELETE FROM email_verifications WHERE expires_at <= ?").run(Date.now());
+
+    // Check if email is already a registered farmer
+    const existing = db.prepare("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND role = 'farmer'").get(email);
+    if (existing) {
+      return res.status(409).json({ error: "An account already uses that email address. Sign in instead." });
+    }
+
+    // Generate 6-digit OTP
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = createHash("sha256").update(code).digest("hex");
+    const id = randomUUID();
+    const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
+
+    db.prepare("DELETE FROM email_verifications WHERE email = ? AND purpose = 'registration'").run(email);
+    db.prepare("INSERT INTO email_verifications (id, email, code_hash, purpose, expires_at) VALUES (?, ?, ?, 'registration', ?)")
+      .run(id, email, codeHash, expiresAt);
+
+    const result = await sendVerificationEmail(email, code, "registration");
+
+    res.json({
+      ok: true,
+      verificationId: id,
+      devMode: result.devMode ?? false,
+      // In dev mode (no SMTP), expose code so local testing still works
+      ...(result.devMode ? { devCode: code } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Step 2: farmer submits the 6-digit OTP to prove they own the email
+app.post("/api/verify/email/confirm", (req, res) => {
+  const { verificationId, code } = req.body ?? {};
+  if (!verificationId || !code) {
+    return res.status(400).json({ error: "Verification ID and code are required." });
+  }
+
+  db.prepare("DELETE FROM email_verifications WHERE expires_at <= ?").run(Date.now());
+
+  const record = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration'").get(verificationId);
+  if (!record) {
+    return res.status(404).json({ error: "Verification session not found or expired. Request a new code." });
+  }
+  if (record.verified) {
+    return res.json({ ok: true, email: record.email, alreadyVerified: true });
+  }
+  if (record.attempts >= 5) {
+    db.prepare("DELETE FROM email_verifications WHERE id = ?").run(verificationId);
+    return res.status(429).json({ error: "Too many incorrect attempts. Request a new code." });
+  }
+
+  const codeHash = createHash("sha256").update(String(code).trim()).digest("hex");
+  if (codeHash !== record.code_hash) {
+    db.prepare("UPDATE email_verifications SET attempts = attempts + 1 WHERE id = ?").run(verificationId);
+    const remaining = 4 - record.attempts;
+    return res.status(400).json({ error: `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.` });
+  }
+
+  db.prepare("UPDATE email_verifications SET verified = 1 WHERE id = ?").run(verificationId);
+  res.json({ ok: true, email: record.email });
+});
+
 app.post("/api/farmers/register", async (req, res, next) => {
   try {
     if (!enforceLimit(req, res, "register", 5, 60 * 60 * 1000)) return;
+
+    // Require a verified email token
+    const { verificationId } = req.body ?? {};
+    if (!verificationId) {
+      return res.status(400).json({ error: "Email verification is required. Verify your email first." });
+    }
+    const verRecord = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(verificationId);
+    if (!verRecord || verRecord.expires_at <= Date.now()) {
+      return res.status(400).json({ error: "Email verification expired. Request a new code." });
+    }
+    // Ensure the email in the body matches the verified one
+    const submittedEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (submittedEmail !== verRecord.email) {
+      return res.status(400).json({ error: "The email address does not match the verified email. Start over." });
+    }
+
     const { user, farmer } = await createFarmerAccount(req.body);
+
+    // Consume the verification token
+    db.prepare("DELETE FROM email_verifications WHERE id = ?").run(verificationId);
+
     await startSession(user, res, req);
     pushFarmerNotification(farmer.id, "info", "Welcome to ASMS", `Your Farmer ID is ${farmer.id}. Complete your farm profile and wait for officer verification before applying.`);
     pushStaffNotification("info", "New farmer registered", `${farmer.name} (${farmer.id}) from ${farmer.community} registered on the farmer portal.`, "Farmers");

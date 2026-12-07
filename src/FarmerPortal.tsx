@@ -12,12 +12,15 @@ import {
   Leaf,
   Link2,
   LogIn,
+  LogOut,
   MapPin,
+  Menu,
   MessageSquareWarning,
   RefreshCw,
   ShieldCheck,
   Sprout,
   UserRound,
+  X,
 } from "lucide-react";
 import type { Application, Beneficiary, Complaint, Farmer, Notification, Programme, UploadItem } from "./data";
 import type { AuthUser } from "./auth";
@@ -86,6 +89,7 @@ export default function FarmerPortal({
 }) {
   const [entryMode, setEntryMode] = useState<EntryMode>("welcome");
   const [page, setPage] = useState<PortalPage>("Dashboard");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
   const [dashboard, setDashboard] = useState<FarmerDashboardData | null>(null);
@@ -276,13 +280,16 @@ export default function FarmerPortal({
   return (
     <div className="farmer-portal">
       <header className="portal-header">
+        <button className="portal-menu-toggle" aria-label="Open menu" onClick={() => setMobileNavOpen(v => !v)}>
+          <Menu size={22} />
+        </button>
         <a className="portal-brand" href="/farmer" onClick={(e) => { e.preventDefault(); openPage("Dashboard"); }} aria-label="ASMS farmer portal home">
           <span className="portal-brand-mark"><Leaf size={22} /></span>
-          <span><strong>ASMS</strong><small>FARMER PORTAL · USHONGO</small></span>
+          <span><strong>ASMS</strong><small>FARMER PORTAL</small></span>
         </a>
-        <nav className="portal-nav" aria-label="Farmer portal">
+        <nav className={`portal-nav ${mobileNavOpen ? "portal-nav-open" : ""}`} aria-label="Farmer portal">
           {portalNavigation.map(({ page: target, icon: Icon }) => (
-            <button key={target} className={page === target ? "portal-nav-item active" : "portal-nav-item"} onClick={() => openPage(target)}>
+            <button key={target} className={page === target ? "portal-nav-item active" : "portal-nav-item"} onClick={() => { openPage(target); setMobileNavOpen(false); }}>
               <Icon size={16} /><span>{target}</span>
               {target === "My applications" && pendingAppCount > 0 && <span className="portal-nav-count">{pendingAppCount}</span>}
               {target === "Benefits" && awaitingBenefitCount > 0 && <span className="portal-nav-count">{awaitingBenefitCount}</span>}
@@ -295,9 +302,11 @@ export default function FarmerPortal({
           <button className="portal-text-button" title="Refresh data" onClick={() => void loadDashboard()} aria-label="Refresh portal data">
             <RefreshCw size={14} />
           </button>
-          <span className="portal-online"><i /> Farmer account</span>
-          <button className="portal-account-button" onClick={() => void handleSignOut()}>
-            <span className="portal-avatar">{initials(farmer.name)}</span><span className="portal-account-name">{farmer.name.split(" ")[0]}</span><span className="portal-signout">Sign out</span>
+          <button className="portal-signout-button" onClick={() => void handleSignOut()} aria-label="Sign out of farmer portal">
+            <LogOut size={16} /><span>Sign out</span>
+          </button>
+          <button className="portal-account-button" onClick={() => void handleSignOut()} aria-label={`Sign out as ${farmer.name}`}>
+            <span className="portal-avatar">{initials(farmer.name)}</span><span className="portal-account-name">{farmer.name.split(" ")[0]}</span>
           </button>
         </div>
       </header>
@@ -422,77 +431,150 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
   onSignedIn: (user: AuthUser) => void;
   onModeChange: (mode: EntryMode) => void;
 }) {
+  // Step 1: collect email + send OTP; Step 2: enter OTP; Step 3: fill full form
+  const [step, setStep] = useState<"email" | "otp" | "details">("email");
+  const [emailInput, setEmailInput] = useState("");
+  const [verificationId, setVerificationId] = useState("");
+  const [otp, setOtp] = useState("");
+  const [devCode, setDevCode] = useState("");
   const [form, setForm] = useState<FarmerFormData>(blankFarmer);
   const [error, setError] = useState("");
-  const update = (key: keyof FarmerFormData, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const [busy, setBusy] = useState(false);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const crops = form.crops.split(",").map((crop) => crop.trim()).filter(Boolean);
-    if (!form.name.trim() || !form.email.trim() || !normalizePhone(form.phone) || !form.community.trim() || !form.farmLocation.trim() || !form.farmingType.trim() || crops.length === 0 || !form.farmSize || !form.password || !form.confirmPassword) {
-      setError("Complete each field before creating your profile.");
-      return;
+  const update = (key: keyof FarmerFormData, value: string) => setForm((f) => ({ ...f, [key]: value }));
+
+  const sendOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.trim())) {
+      setError("Enter a valid email address."); return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      setError("Enter a valid email address.");
-      return;
+    setError(""); setBusy(true);
+    try {
+      const r = await apiRequest<{ ok: boolean; verificationId: string; devMode?: boolean; devCode?: string }>(
+        "/api/verify/email/send", { method: "POST", body: JSON.stringify({ email: emailInput.trim().toLowerCase() }) }
+      );
+      setVerificationId(r.verificationId);
+      if (r.devMode && r.devCode) setDevCode(r.devCode);
+      setForm((f) => ({ ...f, email: emailInput.trim().toLowerCase() }));
+      setStep("otp");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send code.");
+    } finally { setBusy(false); }
+  };
+
+  const confirmOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (otp.trim().length !== 6) { setError("Enter the 6-digit code from your email."); return; }
+    setError(""); setBusy(true);
+    try {
+      await apiRequest("/api/verify/email/confirm", { method: "POST", body: JSON.stringify({ verificationId, code: otp.trim() }) });
+      setStep("details");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Incorrect code.");
+    } finally { setBusy(false); }
+  };
+
+  const submitRegistration = async (e: FormEvent) => {
+    e.preventDefault();
+    const crops = form.crops.split(",").map((c) => c.trim()).filter(Boolean);
+    if (!form.name.trim() || !form.phone.trim() || !form.community.trim() || !form.farmLocation.trim() || !form.farmingType || crops.length === 0 || !form.farmSize || !form.password || !form.confirmPassword) {
+      setError("Complete all fields."); return;
     }
-    if (form.password.length < 6 || form.password.length > 8) {
-      setError("Choose a password between 6 and 8 characters.");
-      return;
-    }
-    if (form.password !== form.confirmPassword) {
-      setError("The password entries do not match.");
-      return;
-    }
-    setError("");
-    setBusy(true);
+    const phoneCheck = validateNigerianPhone(form.phone);
+    if (!phoneCheck.valid) { setError(phoneCheck.message); return; }
+    if (form.password.length < 6 || form.password.length > 8) { setError("Password must be 6–8 characters."); return; }
+    if (form.password !== form.confirmPassword) { setError("Passwords do not match."); return; }
+    setError(""); setBusy(true);
     try {
       const result = await apiRequest<{ user: AuthUser }>("/api/farmers/register", {
         method: "POST",
         body: JSON.stringify({
-          name: form.name,
-          email: form.email.trim().toLowerCase(),
-          phone: form.phone,
-          community: form.community,
-          farmLocation: form.farmLocation,
+          name: form.name.trim(),
+          email: form.email,
+          phone: form.phone.trim(),
+          community: form.community.trim(),
+          farmLocation: form.farmLocation.trim(),
           farmSize: Number(form.farmSize),
           farmingType: form.farmingType,
           crops,
           password: form.password,
+          verificationId,
         }),
       });
-      if (!isAuthUser(result.user) || result.user.role !== "farmer") throw new Error("Your farmer account could not be verified.");
+      if (!isAuthUser(result.user) || result.user.role !== "farmer") throw new Error("Account could not be verified.");
       onSignedIn(result.user);
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Farmer registration failed.");
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Registration failed.");
+    } finally { setBusy(false); }
   };
+
   return (
     <>
-      <div className="portal-card-heading"><span className="portal-card-icon"><Sprout size={19} /></span><span className="portal-eyebrow">NEW FARMER REGISTRATION</span><h2>Create your profile</h2><p>Register your contact and farm details to get started.</p></div>
-      <form className="portal-form portal-registration-form" onSubmit={submit} noValidate>
-        <label>Full name<input autoComplete="name" value={form.name} onChange={(event) => update("name", event.target.value)} placeholder="Your full name" /></label>
-        <label>Email address<input type="email" autoComplete="email" value={form.email} onChange={(event) => update("email", event.target.value)} placeholder="you@example.com" /></label>
-        <div className="portal-form-row">
-          <label>Phone number<input autoComplete="tel" inputMode="tel" value={form.phone} onChange={(event) => update("phone", event.target.value)} placeholder="+234 ..." /></label>
-          <label>Community<input value={form.community} onChange={(event) => update("community", event.target.value)} placeholder="Your community" /></label>
-        </div>
-        <div className="portal-form-row">
-          <label>Farm location<input value={form.farmLocation} onChange={(event) => update("farmLocation", event.target.value)} placeholder="Village or ward" /></label>
-          <label>Farm size (hectares)<input type="number" min="0.1" step="0.1" value={form.farmSize} onChange={(event) => update("farmSize", event.target.value)} placeholder="e.g. 2.5" /></label>
-        </div>
-        <label>Farming type<select value={form.farmingType} onChange={(event) => update("farmingType", event.target.value)}><option value="">Select farming type</option><option>Crop farming</option><option>Livestock farming</option><option>Mixed farming</option><option>Other</option></select></label>
-        <label>Crops cultivated<input value={form.crops} onChange={(event) => update("crops", event.target.value)} placeholder="Separate crops with commas, e.g. maize, cassava" /><small>List the main crops you grow.</small></label>
-        <label>Create password<input type="password" autoComplete="new-password" minLength={6} maxLength={8} value={form.password} onChange={(event) => update("password", event.target.value)} /><small>Use 6 to 8 characters.</small></label>
-        <label>Confirm password<input type="password" autoComplete="new-password" value={form.confirmPassword} onChange={(event) => update("confirmPassword", event.target.value)} /></label>
-        {error && <div className="portal-form-error" role="alert">{error}</div>}
-        <div className="portal-form-note"><ShieldCheck size={15} /><span>Your profile starts as <strong>Not verified</strong>. Verification is completed by an authorized officer. NIN capture requires an authorized verification process and is not enabled.</span></div>
-        <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Creating profile..." : "Create farmer profile"} <ArrowRight size={16} /></button>
-      </form>
-      <p className="portal-form-switch">Already registered? <button onClick={() => onModeChange("sign-in")}>Sign in</button></p>
+      <div className="portal-card-heading">
+        <span className="portal-card-icon"><Sprout size={19} /></span>
+        <span className="portal-eyebrow">NEW FARMER REGISTRATION</span>
+        <h2>Create your profile</h2>
+        <p>{step === "email" ? "Start with your email address." : step === "otp" ? "Check your email for a 6-digit code." : "Complete your farm details."}</p>
+      </div>
+
+      {/* Step indicator */}
+      <div className="portal-steps">
+        {["Verify email", "Enter code", "Your details"].map((label, i) => (
+          <div key={label} className={`portal-step ${i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "done" : i === (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "active" : ""}`}>
+            <span>{i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "✓" : i + 1}</span>
+            <small>{label}</small>
+          </div>
+        ))}
+      </div>
+
+      {step === "email" && (
+        <form className="portal-form" onSubmit={sendOtp} noValidate>
+          <label>Email address
+            <input type="email" autoComplete="email" autoFocus value={emailInput} onChange={(e) => setEmailInput(e.target.value)} placeholder="yourname@example.com" />
+            <small>A 6-digit verification code will be sent to this address.</small>
+          </label>
+          {error && <div className="portal-form-error" role="alert">{error}</div>}
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Sending code..." : "Send verification code"} <ArrowRight size={16} /></button>
+          <p className="portal-form-switch">Already registered? <button type="button" onClick={() => onModeChange("sign-in")}>Sign in</button></p>
+        </form>
+      )}
+
+      {step === "otp" && (
+        <form className="portal-form" onSubmit={confirmOtp} noValidate>
+          <label>Verification code
+            <input type="text" autoComplete="one-time-code" inputMode="numeric" maxLength={6} autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" style={{ letterSpacing: "0.3em", fontSize: "20px", textAlign: "center" }} />
+            <small>Code sent to <strong>{emailInput}</strong>. Valid for 15 minutes.</small>
+          </label>
+          {devCode && <div className="portal-form-info" role="note">Dev mode — no SMTP configured. Code: <strong>{devCode}</strong></div>}
+          {error && <div className="portal-form-error" role="alert">{error}</div>}
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Verifying..." : "Confirm code"} <ArrowRight size={16} /></button>
+          <p className="portal-form-switch"><button type="button" onClick={() => { setStep("email"); setOtp(""); setError(""); }}>Use a different email</button></p>
+        </form>
+      )}
+
+      {step === "details" && (
+        <form className="portal-form portal-registration-form" onSubmit={submitRegistration} noValidate>
+          <div className="portal-verified-email"><CheckCircle2 size={14} /> Email verified: <strong>{form.email}</strong></div>
+          <label>Full name<input autoComplete="name" value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Your full name" /></label>
+          <label>Phone number
+            <input autoComplete="tel" inputMode="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="+234 803 555 0123" />
+            <small>Must be an active Nigerian number (+234 or 0XXXXXXXXXX).</small>
+          </label>
+          <div className="portal-form-row">
+            <label>Community<input value={form.community} onChange={(e) => update("community", e.target.value)} placeholder="Your community" /></label>
+            <label>Farm location<input value={form.farmLocation} onChange={(e) => update("farmLocation", e.target.value)} placeholder="Village or ward" /></label>
+          </div>
+          <div className="portal-form-row">
+            <label>Farm size (hectares)<input type="number" min="0.1" step="0.1" value={form.farmSize} onChange={(e) => update("farmSize", e.target.value)} placeholder="e.g. 2.5" /></label>
+            <label>Farming type<select value={form.farmingType} onChange={(e) => update("farmingType", e.target.value)}><option value="">Select type</option><option>Crop farming</option><option>Livestock farming</option><option>Mixed farming</option><option>Other</option></select></label>
+          </div>
+          <label>Crops cultivated<input value={form.crops} onChange={(e) => update("crops", e.target.value)} placeholder="maize, cassava, rice" /><small>Separate with commas.</small></label>
+          <label>Create password<input type="password" autoComplete="new-password" minLength={6} maxLength={8} value={form.password} onChange={(e) => update("password", e.target.value)} /><small>6–8 characters.</small></label>
+          <label>Confirm password<input type="password" autoComplete="new-password" value={form.confirmPassword} onChange={(e) => update("confirmPassword", e.target.value)} /></label>
+          {error && <div className="portal-form-error" role="alert">{error}</div>}
+          <div className="portal-form-note"><ShieldCheck size={15} /><span>Your profile starts as <strong>Not verified</strong>. An authorized officer completes verification.</span></div>
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Creating profile..." : "Create farmer profile"} <ArrowRight size={16} /></button>
+        </form>
+      )}
     </>
   );
 }
@@ -1140,6 +1222,24 @@ function farmerStatus(stage: Application["stage"]): string {
 
 function normalizePhone(phone: string): string {
   return phone.replace(/\D/g, "");
+}
+
+function validateNigerianPhone(phone: string): { valid: boolean; message: string; normalized: string } {
+  const digits = phone.replace(/\D/g, "");
+  // Nigerian numbers: +234XXXXXXXXXX (13 digits) or 0XXXXXXXXXX (11 digits, starts with 0)
+  if (digits.startsWith("234")) {
+    if (digits.length !== 13 || !/^[23789]/.test(digits.slice(3, 4))) {
+      return { valid: false, message: "Enter a valid Nigerian phone number (e.g. +234 803 555 0123).", normalized: digits };
+    }
+    return { valid: true, message: "", normalized: `0${digits.slice(3)}` };
+  }
+  if (digits.startsWith("0")) {
+    if (digits.length !== 11 || !/^[7-9]/.test(digits[1])) {
+      return { valid: false, message: "Enter a valid Nigerian phone number (e.g. 0803 555 0123).", normalized: digits };
+    }
+    return { valid: true, message: "", normalized: digits };
+  }
+  return { valid: false, message: "Enter a valid Nigerian phone number starting with 0 or +234.", normalized: digits };
 }
 
 function initials(name: string): string {
