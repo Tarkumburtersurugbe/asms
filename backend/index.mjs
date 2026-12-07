@@ -1703,6 +1703,7 @@ if (isDirectRun && !isVercel) {
             res.setHeader("Cache-Control", "no-cache");
             return res.send(code);
           }
+        } catch {}
       }
       return viteServer.middlewares(req, res, next);
     });
