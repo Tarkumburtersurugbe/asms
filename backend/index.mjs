@@ -31,6 +31,17 @@ import {
   verifyPassword,
 } from "./passwords.mjs";
 import { isMailerConfigured, sendVerificationEmail } from "./mailer.mjs";
+import {
+  getNotificationMetrics,
+  hasNotificationChannel,
+  issueVoucher,
+  listNotificationDeliveries,
+  notifyFarmer,
+  redeemVoucher,
+  retryNotificationDelivery,
+  updateTwilioDelivery,
+  validateTwilioSignature,
+} from "./notifications.mjs";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -309,6 +320,15 @@ function requiredEmail(value) {
   return email;
 }
 
+function optionalEmail(value) {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
+  const email = requiredText(value, "Email address", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw Object.assign(new Error("Enter a valid email address."), { status: 400 });
+  }
+  return email;
+}
+
 function normalizeFarmerInput(body) {
   const name = requiredText(body.name, "Full name", 120);
   const phone = requiredText(body.phone, "Phone number", 32);
@@ -333,11 +353,11 @@ function normalizeFarmerInput(body) {
 
 async function createFarmerAccount(body, mustChangePassword = false) {
   const profile = normalizeFarmerInput(body);
-  const email = requiredEmail(body.email);
+  const email = optionalEmail(body.email);
   if (!validateFarmerPassword(body.password)) {
     throw Object.assign(new Error("Farmer password must be between 6 and 8 characters."), { status: 400 });
   }
-  if (db.prepare("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE").get(email)) {
+  if (email && db.prepare("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE").get(email)) {
     throw Object.assign(new Error("An account already uses that email address."), { status: 409 });
   }
   if (db.prepare("SELECT 1 FROM users WHERE phone_normalized = ?").get(profile.phoneNormalized)) {
@@ -496,6 +516,13 @@ app.post("/api/mobile/auth/register", async (req, res, next) => {
     const { user, farmer } = await createFarmerAccount(req.body);
     const token = await startSession(user, res, req);
     pushFarmerNotification(farmer.id, "info", "Welcome to ASMS", `Your Farmer ID is ${farmer.id}. Your profile starts as Not verified until reviewed by an authorized officer.`);
+    await notifyFarmer({
+      farmerId: farmer.id,
+      eventType: "registration",
+      subject: "Welcome to ASMS",
+      body: `Your ASMS farmer profile is registered. Your Farmer ID is ${farmer.id}. Keep it safe for sign-in and follow-up.`,
+      idempotencyKey: `registration:${farmer.id}`,
+    });
     pushStaffNotification("info", "New farmer registered", `${farmer.name} (${farmer.id}) from ${farmer.community} registered via mobile.`, "Farmers");
     recordAudit({ actor: user.email || farmer.id, actorRole: "farmer", action: "REGISTER_FARMER", resource: "Farmer", resourceId: farmer.id, detail: `Self-registered (${farmer.community})`, ipAddress: req.ip });
     res.status(201).json({ user: publicUser(user), farmer, token });
@@ -617,25 +644,34 @@ app.post("/api/farmers/register", async (req, res, next) => {
   try {
     if (!enforceLimit(req, res, "register", 5, 60 * 60 * 1000)) return;
 
-    const { verificationId } = req.body ?? {};
-    if (!verificationId) {
-      return res.status(400).json({ error: "Email verification is required. Verify your email first." });
-    }
-    const verRecord = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(verificationId);
-    if (!verRecord || verRecord.expires_at <= Date.now()) {
-      return res.status(400).json({ error: "Email verification expired. Request a new code." });
-    }
-    const submittedEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    if (submittedEmail !== verRecord.email) {
-      return res.status(400).json({ error: "The email address does not match the verified email. Start over." });
+    const submittedEmail = optionalEmail(req.body?.email);
+    const verificationId = typeof req.body?.verificationId === "string" ? req.body.verificationId : "";
+    if (submittedEmail) {
+      if (!verificationId) return res.status(400).json({ error: "Verify the optional email address, or register without email." });
+      const verRecord = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(verificationId);
+      if (!verRecord || verRecord.expires_at <= Date.now()) {
+        return res.status(400).json({ error: "Email verification expired. Request a new code or register without email." });
+      }
+      if (submittedEmail !== verRecord.email) {
+        return res.status(400).json({ error: "The email address does not match the verified email. Start over." });
+      }
+    } else if (verificationId) {
+      db.prepare("DELETE FROM email_verifications WHERE id = ? AND purpose = 'registration'").run(verificationId);
     }
 
     const { user, farmer } = await createFarmerAccount(req.body);
 
-    db.prepare("DELETE FROM email_verifications WHERE id = ?").run(verificationId);
+    if (verificationId) db.prepare("DELETE FROM email_verifications WHERE id = ?").run(verificationId);
 
     await startSession(user, res, req);
     pushFarmerNotification(farmer.id, "info", "Welcome to ASMS", `Your Farmer ID is ${farmer.id}. Complete your farm profile and wait for officer verification before applying.`);
+    await notifyFarmer({
+      farmerId: farmer.id,
+      eventType: "registration",
+      subject: "Welcome to ASMS",
+      body: `Your ASMS farmer profile is registered. Your Farmer ID is ${farmer.id}. Keep it safe for sign-in and follow-up.`,
+      idempotencyKey: `registration:${farmer.id}`,
+    });
     pushStaffNotification("info", "New farmer registered", `${farmer.name} (${farmer.id}) from ${farmer.community} registered on the farmer portal.`, "Farmers");
     recordAudit({ actor: user.email || farmer.id, actorRole: "farmer", action: "REGISTER_FARMER", resource: "Farmer", resourceId: farmer.id, detail: `Self-registered (${farmer.community})`, ipAddress: req.ip });
     res.status(201).json({ user: publicUser(user), farmer });
@@ -653,6 +689,13 @@ app.post("/api/admin/farmers", requestUser, requireRole("admin", "staff"), async
     const initialPassword = req.body?.initialPassword;
     const { farmer } = await createFarmerAccount({ ...req.body, password: initialPassword }, true);
     pushFarmerNotification(farmer.id, "info", "Farmer profile created", `An authorized officer created your ASMS profile (${farmer.id}).`);
+    await notifyFarmer({
+      farmerId: farmer.id,
+      eventType: "registration",
+      subject: "Farmer profile created",
+      body: `An authorized officer created your ASMS farmer profile. Your Farmer ID is ${farmer.id}.`,
+      idempotencyKey: `registration:${farmer.id}`,
+    });
     recordAudit({ actor: req.auth.email, actorRole: req.auth.role, action: "ASSISTED_REGISTER_FARMER", resource: "Farmer", resourceId: farmer.id, detail: `${farmer.name} (${farmer.community})`, ipAddress: req.ip });
     res.status(201).json({ farmer });
   } catch (error) {
@@ -660,7 +703,8 @@ app.post("/api/admin/farmers", requestUser, requireRole("admin", "staff"), async
   }
 });
 
-app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin", "staff"), (req, res) => {
+app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin", "staff"), async (req, res, next) => {
+  try {
   const allowedStatuses = ["Not verified", "Pending verification", "Partially verified", "Verified", "Rejected"];
   const status = req.body?.verification;
   if (!allowedStatuses.includes(status)) {
@@ -670,6 +714,7 @@ app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin
   const note = optionalText(req.body?.note, 400);
   const farmer = getFarmer(req.params.id);
   if (!farmer) return res.status(404).json({ error: "Farmer record was not found." });
+  const changed = farmer.verification !== status;
 
   const tx = db.transaction(() => {
     db.prepare("UPDATE farmers SET verification = ? WHERE id = ?").run(status, farmer.id);
@@ -687,6 +732,15 @@ app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin
     `Verification: ${status}`,
     `Your farmer verification status was updated to "${status}" (${verificationType}).${note ? ` Note: ${note}` : ""}`,
   );
+  if (changed) {
+    await notifyFarmer({
+      farmerId: farmer.id,
+      eventType: "verification",
+      subject: `Verification: ${status}`,
+      body: `Your farmer verification status was updated to "${status}" (${verificationType}).${note ? ` Note: ${note}` : ""}`,
+      idempotencyKey: `verification:${farmer.id}:${status}:${new Date().toISOString()}`,
+    });
+  }
   recordAudit({
     actor: req.auth.email,
     actorRole: req.auth.role,
@@ -698,6 +752,9 @@ app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin
   });
 
   res.json({ farmer: getFarmer(farmer.id) });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/admin/staff", requestUser, requireRole("admin"), (_req, res) => {
@@ -864,6 +921,9 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
     if (!existing) return res.status(404).json({ error: "Application was not found." });
 
     if (nextStage === "Approved" && existing.stage !== "Approved") {
+      if (!hasNotificationChannel(existing.farmer_id)) {
+        return res.status(409).json({ error: "This farmer has no usable phone number or email. Collect contact details or complete an authorized offline notification before issuing a digital subsidy voucher." });
+      }
       const programme = db.prepare("SELECT beneficiary_limit FROM programmes WHERE name = ?").get(existing.programme);
       if (programme?.beneficiary_limit) {
         const approvedCount = db.prepare("SELECT COUNT(*) AS count FROM applications WHERE programme = ? AND stage = 'Approved'").get(existing.programme).count;
@@ -879,6 +939,7 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
     const isFinalAction = ["Approved", "Rejected", "Waitlisted", "Returned for Correction", "Returned"].includes(nextStage);
 
     let beneficiary = null;
+    let voucher = null;
     const tx = db.transaction(() => {
       db.prepare(`
         UPDATE applications
@@ -901,6 +962,7 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
 
       if (nextStage === "Approved") {
         beneficiary = ensureBeneficiaryForApplication(req.params.reference);
+        if (existing.stage !== "Approved") voucher = issueVoucher(existing.reference, existing.farmer_id);
       }
     });
     tx();
@@ -928,6 +990,22 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
           : `Your application ${existing.reference} status is now: ${nextStage}.${reason ? ` Note: ${reason}` : ""}`;
 
     pushFarmerNotification(existing.farmer_id, notifType, notifTitle, notifMessage);
+    if (existing.stage !== nextStage && ["Approved", "Rejected"].includes(nextStage)) {
+      const voucherText = voucher
+        ? ` Voucher code: ${voucher.code}. Redeem once with an authorized agro-dealer before ${new Date(voucher.expiresAt).toLocaleDateString("en-NG")}.`
+        : "";
+      const decisionText = `${notifMessage}${voucherText}`;
+      await notifyFarmer({
+        farmerId: existing.farmer_id,
+        eventType: voucher ? "voucher_issued" : `application_${nextStage.toLowerCase()}`,
+        referenceId: existing.reference,
+        subject: notifTitle,
+        body: notifMessage,
+        smsBody: decisionText,
+        emailBody: decisionText,
+        idempotencyKey: `application_decision:${existing.reference}:${nextStage}`,
+      });
+    }
 
     if (nextStage === "Recommended" || nextStage === "Awaiting decision") {
       pushStaffNotification("action", "Application awaiting final decision", `${existing.reference} (${existing.farmer_name}) was recommended by ${req.auth.email}.`, "Applications");
@@ -968,7 +1046,8 @@ app.get("/api/admin/beneficiaries", requestUser, requireRole("admin", "staff"), 
   res.json({ beneficiaries: rows.map(mapBeneficiary) });
 });
 
-app.patch("/api/admin/beneficiaries/:id", requestUser, requireRole("admin", "staff"), (req, res) => {
+app.patch("/api/admin/beneficiaries/:id", requestUser, requireRole("admin", "staff"), async (req, res, next) => {
+  try {
   const allowed = ["Awaiting distribution", "Scheduled", "Received", "Disputed"];
   const existing = db.prepare("SELECT b.*, f.name AS farmer_name FROM beneficiaries b JOIN farmers f ON f.id = b.farmer_id WHERE b.id = ?").get(req.params.id);
   if (!existing) return res.status(404).json({ error: "Beneficiary record was not found." });
@@ -988,6 +1067,16 @@ app.patch("/api/admin/beneficiaries/:id", requestUser, requireRole("admin", "sta
     `Distribution update: ${nextDist}`,
     `Your benefit record (${existing.id}) for ${existing.programme} is now marked as ${nextDist}.`,
   );
+  if (nextDist === "Received" && existing.distribution !== "Received") {
+    await notifyFarmer({
+      farmerId: existing.farmer_id,
+      eventType: "distribution_completed",
+      referenceId: existing.id,
+      subject: "Subsidy distribution completed",
+      body: `Your ${existing.programme} benefit (${existing.id}) has been marked as received.`,
+      idempotencyKey: `distribution_completed:${existing.id}`,
+    });
+  }
   recordAudit({
     actor: req.auth.email,
     actorRole: req.auth.role,
@@ -1000,6 +1089,52 @@ app.patch("/api/admin/beneficiaries/:id", requestUser, requireRole("admin", "sta
 
   const updated = db.prepare("SELECT b.*, f.name AS farmer_name FROM beneficiaries b JOIN farmers f ON f.id = b.farmer_id WHERE b.id = ?").get(existing.id);
   res.json({ beneficiary: mapBeneficiary(updated) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/vouchers/redeem", requestUser, requireRole("admin", "staff"), async (req, res, next) => {
+  try {
+    if (!enforceLimit(req, res, "voucher-redeem", 20, 60 * 60 * 1000)) return;
+    const code = requiredText(req.body?.code, "Voucher code", 40);
+    const voucher = redeemVoucher(code, req.auth.email || req.auth.user_id);
+    if (!voucher) return res.status(404).json({ error: "Voucher is invalid, expired, or has already been redeemed." });
+
+    await notifyFarmer({
+      farmerId: voucher.farmer_id,
+      eventType: "voucher_redeemed",
+      referenceId: voucher.application_reference,
+      subject: "Voucher redemption successful",
+      body: `Your subsidy voucher for application ${voucher.application_reference} has been redeemed successfully.`,
+      idempotencyKey: `voucher_redeemed:${voucher.id}`,
+    });
+    pushFarmerNotification(voucher.farmer_id, "success", "Voucher redeemed", `Your subsidy voucher for application ${voucher.application_reference} has been redeemed.`);
+    recordAudit({
+      actor: req.auth.email,
+      actorRole: req.auth.role,
+      action: "REDEEM_SUBSIDY_VOUCHER",
+      resource: "SubsidyVoucher",
+      resourceId: voucher.id,
+      detail: `Redeemed voucher for ${voucher.application_reference}`,
+      ipAddress: req.ip,
+    });
+    res.json({ ok: true, redeemedAt: new Date().toISOString() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/notifications/providers/twilio/status", express.urlencoded({ extended: false }), (req, res) => {
+  if (!validateTwilioSignature(req)) return res.status(403).send("Invalid provider signature.");
+  const messageSid = typeof req.body?.MessageSid === "string" ? req.body.MessageSid : "";
+  const status = typeof req.body?.MessageStatus === "string" ? req.body.MessageStatus : "";
+  const errorCode = typeof req.body?.ErrorCode === "string" ? req.body.ErrorCode : null;
+  if (!messageSid || !["queued", "sending", "sent", "delivered", "undelivered", "failed"].includes(status)) {
+    return res.status(400).send("Invalid provider status.");
+  }
+  updateTwilioDelivery(messageSid, status, errorCode);
+  res.sendStatus(204);
 });
 
 app.get("/api/admin/distribution-batches", requestUser, requireRole("admin", "staff"), (_req, res) => {
@@ -1052,6 +1187,23 @@ app.patch("/api/admin/distribution-batches/:id", requestUser, requireRole("admin
     recordAudit({ actor: req.auth.email, actorRole: req.auth.role, action: "UPDATE_DISTRIBUTION_BATCH", resource: "DistributionBatch", resourceId: existing.id, detail: `${existing.status} -> ${nextStatus}`, ipAddress: req.ip });
     if (nextStatus === "Completed") {
       await anchorBusinessRecord({ referenceType: "DistributionBatch", referenceId: existing.id, actor: req.auth.email, actorRole: req.auth.role }).catch(() => {});
+      if (existing.status !== "Completed") {
+        const farmerIds = db.prepare(`
+          SELECT DISTINCT f.id
+          FROM beneficiaries b JOIN farmers f ON f.id = b.farmer_id
+          WHERE b.programme = ? AND f.community = ? AND b.distribution != 'Received'
+        `).all(existing.programme, existing.location);
+        for (const { id: farmerId } of farmerIds) {
+          await notifyFarmer({
+            farmerId,
+            eventType: "distribution_completed",
+            referenceId: existing.id,
+            subject: "Subsidy distribution completed",
+            body: `The ${existing.programme} distribution batch for ${existing.location} is complete. Follow your ASMS portal for your individual benefit status.`,
+            idempotencyKey: `distribution_batch_completed:${existing.id}:${farmerId}`,
+          });
+        }
+      }
     }
     res.json({ batch: mapBatch(db.prepare("SELECT * FROM distribution_batches WHERE id = ?").get(existing.id)) });
   } catch (error) {
@@ -1240,6 +1392,66 @@ app.patch("/api/admin/notifications/:id/read", requestUser, requireRole("admin",
   if (!existing) return res.status(404).json({ error: "Notification not found." });
   db.prepare("UPDATE staff_notifications SET read = 1 WHERE id = ?").run(req.params.id);
   res.json({ ok: true });
+});
+
+app.get("/api/admin/notification-deliveries", requestUser, requireRole("admin"), (_req, res) => {
+  const deliveries = listNotificationDeliveries(null, 200);
+  const audit = db.prepare(`
+    SELECT a.id, a.action, a.actor, a.detail, a.created_at, n.subject, f.name AS farmer_name, d.channel
+    FROM notification_audit a
+    JOIN notification_events n ON n.id = a.notification_id
+    JOIN farmers f ON f.id = n.farmer_id
+    LEFT JOIN notification_deliveries d ON d.id = a.delivery_id
+    ORDER BY a.created_at DESC LIMIT 200
+  `).all();
+  res.json({
+    metrics: getNotificationMetrics(),
+    deliveries: deliveries.map((item) => ({
+      id: item.id,
+      farmer: item.farmer_name,
+      farmerId: item.farmer_code,
+      channel: item.channel,
+      destination: item.destination,
+      status: item.status,
+      subject: item.subject,
+      eventType: item.event_type,
+      createdAt: formatDateTime(item.created_at),
+      attempts: item.attempts,
+      ...(item.last_error ? { error: item.last_error } : {}),
+    })),
+    audit: audit.map((item) => ({
+      id: item.id,
+      action: item.action,
+      actor: item.actor,
+      farmer: item.farmer_name,
+      channel: item.channel || "assisted",
+      subject: item.subject,
+      ...(item.detail ? { detail: item.detail } : {}),
+      createdAt: formatDateTime(item.created_at),
+    })),
+  });
+});
+
+app.post("/api/admin/notification-deliveries/:id/retry", requestUser, requireRole("admin"), async (req, res, next) => {
+  try {
+    if (!enforceLimit(req, res, "notification-retry", 20, 60 * 60 * 1000)) return;
+    const result = await retryNotificationDelivery(req.params.id, req.auth.email || req.auth.user_id);
+    if (result.error === "not_found") return res.status(404).json({ error: "Notification delivery was not found." });
+    if (result.error === "not_failed") return res.status(409).json({ error: "Only failed deliveries can be retried." });
+    if (result.error === "voucher_unavailable") return res.status(409).json({ error: "This voucher has expired or was already redeemed; its notification cannot be retried." });
+    recordAudit({
+      actor: req.auth.email,
+      actorRole: req.auth.role,
+      action: "RETRY_NOTIFICATION_DELIVERY",
+      resource: "NotificationDelivery",
+      resourceId: req.params.id,
+      detail: "Administrator retried a failed notification delivery",
+      ipAddress: req.ip,
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/admin/audit", requestUser, requireRole("admin"), (_req, res) => {
@@ -1498,7 +1710,7 @@ app.get("/api/farmer/dashboard", requestUser, requireRole("farmer"), (req, res) 
 
 app.put("/api/farmer/profile", requestUser, requireRole("farmer"), (req, res) => {
   const profile = normalizeFarmerInput({ ...req.body, phone: req.body?.phone ?? "" });
-  const email = requiredEmail(req.body?.email);
+  const email = optionalEmail(req.body?.email);
   const currentUser = db.prepare("SELECT id FROM users WHERE id = ?").get(req.auth.user_id);
   const duplicateEmail = db.prepare("SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id != ?").get(email, currentUser.id);
   if (duplicateEmail) return res.status(409).json({ error: "That email address belongs to another account." });
@@ -1521,6 +1733,20 @@ app.put("/api/farmer/profile", requestUser, requireRole("farmer"), (req, res) =>
 app.patch("/api/farmer/notifications/read-all", requestUser, requireRole("farmer"), (req, res) => {
   db.prepare("UPDATE farmer_notifications SET read = 1 WHERE farmer_id = ? AND read = 0").run(req.auth.farmer_id);
   res.json({ ok: true });
+});
+
+app.get("/api/farmer/notification-history", requestUser, requireRole("farmer"), (req, res) => {
+  const deliveries = listNotificationDeliveries(req.auth.farmer_id, 100);
+  res.json({
+    history: deliveries.map((item) => ({
+      id: item.id,
+      type: item.event_type,
+      channel: item.channel,
+      status: item.status,
+      subject: item.subject,
+      createdAt: formatDateTime(item.created_at),
+    })),
+  });
 });
 
 app.patch("/api/farmer/notifications/:id/read", requestUser, requireRole("farmer"), (req, res) => {
@@ -1666,6 +1892,26 @@ app.use("/api", (_req, res) => {
 
 app.get("/favicon.ico", (_req, res) => res.status(204).end());
 
+async function notifyExpiringVouchers() {
+  const start = new Date().toISOString();
+  const end = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const expiring = db.prepare(`
+    SELECT id, farmer_id, application_reference, expires_at
+    FROM subsidy_vouchers
+    WHERE redeemed_at IS NULL AND expires_at > ? AND expires_at <= ?
+  `).all(start, end);
+  for (const voucher of expiring) {
+    await notifyFarmer({
+      farmerId: voucher.farmer_id,
+      eventType: "voucher_expiring",
+      referenceId: voucher.application_reference,
+      subject: "Subsidy voucher approaching expiry",
+      body: `Your subsidy voucher for application ${voucher.application_reference} expires on ${new Date(voucher.expires_at).toLocaleDateString("en-NG")}. Redeem it with an authorized agro-dealer before then.`,
+      idempotencyKey: `voucher_expiring:${voucher.id}`,
+    });
+  }
+}
+
 const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 const isDirectRun = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 
@@ -1714,8 +1960,14 @@ if (isDirectRun && !isVercel) {
     ? "0.0.0.0"
     : process.env.ASMS_API_HOST || "0.0.0.0";
   const server = app.listen(port, host, () => console.log(`ASMS server listening on http://${host}:${port}`));
+  void notifyExpiringVouchers().catch((error) => console.error("Unable to process expiring subsidy vouchers.", error));
+  const voucherReminderTimer = setInterval(() => {
+    void notifyExpiringVouchers().catch((error) => console.error("Unable to process expiring subsidy vouchers.", error));
+  }, 6 * 60 * 60 * 1000);
+  voucherReminderTimer.unref();
 
   async function shutdown() {
+    clearInterval(voucherReminderTimer);
     if (viteServer) {
       await viteServer.close().catch(() => {});
     }

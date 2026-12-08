@@ -15,6 +15,22 @@ export function isMailerConfigured() {
   return smtpConfigured;
 }
 
+export async function sendNotificationEmail({ to, subject, text, html }) {
+  if (!smtpConfigured) {
+    if (process.env.NODE_ENV === "production") throw new Error("Email provider is not configured.");
+    console.info(`[ASMS EMAIL SIMULATED] to=${to} subject=${subject}`);
+    return { status: "simulated", providerMessageId: null };
+  }
+  const result = await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to,
+    subject,
+    text,
+    html,
+  });
+  return { status: "accepted", providerMessageId: result.messageId || null };
+}
+
 export async function sendVerificationEmail(toEmail, code, purpose = "registration") {
   const subject = "ASMS — verify your email";
   const text = `Your ASMS verification code is: ${code}
@@ -29,6 +45,7 @@ This code expires in 15 minutes. If you did not request it, ignore this email.`;
     </div>`;
 
   if (!smtpConfigured) {
+    if (process.env.NODE_ENV === "production") throw new Error("Email provider is not configured.");
     console.log(`[DEV MAIL] Verification code for ${toEmail} (${purpose}): ${code}`);
     return { delivered: false, devMode: true };
   }

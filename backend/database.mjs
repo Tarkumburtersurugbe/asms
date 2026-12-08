@@ -150,6 +150,59 @@ db.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS farmer_notifications_farmer_idx ON farmer_notifications(farmer_id);
+  CREATE TABLE IF NOT EXISTS notification_events (
+    id TEXT PRIMARY KEY,
+    farmer_id TEXT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    reference_id TEXT,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS notification_events_farmer_idx ON notification_events(farmer_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS notification_deliveries (
+    id TEXT PRIMARY KEY,
+    notification_id TEXT NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,
+    channel TEXT NOT NULL CHECK (channel IN ('sms','email','assisted')),
+    destination TEXT,
+    status TEXT NOT NULL CHECK (status IN ('pending','simulated','accepted','delivered','failed','blocked')),
+    provider_message_id TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(notification_id, channel)
+  );
+  CREATE INDEX IF NOT EXISTS notification_deliveries_status_idx ON notification_deliveries(status, updated_at);
+  CREATE TABLE IF NOT EXISTS notification_audit (
+    id TEXT PRIMARY KEY,
+    notification_id TEXT NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,
+    delivery_id TEXT REFERENCES notification_deliveries(id) ON DELETE SET NULL,
+    action TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    detail TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS notification_audit_notification_idx ON notification_audit(notification_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS notification_templates (
+    template_key TEXT PRIMARY KEY,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS subsidy_vouchers (
+    id TEXT PRIMARY KEY,
+    application_reference TEXT NOT NULL UNIQUE REFERENCES applications(reference) ON DELETE CASCADE,
+    farmer_id TEXT NOT NULL REFERENCES farmers(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL UNIQUE,
+    code_ciphertext TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    redeemed_at TEXT,
+    redeemed_by TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS subsidy_vouchers_expiry_idx ON subsidy_vouchers(expires_at, redeemed_at);
   CREATE TABLE IF NOT EXISTS staff_notifications (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL DEFAULT 'info',

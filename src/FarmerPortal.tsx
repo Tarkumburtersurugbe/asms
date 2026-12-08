@@ -72,7 +72,17 @@ type FarmerDashboardData = {
   beneficiaries: Beneficiary[];
   complaints: Complaint[];
   notifications: Notification[];
+  notificationHistory?: NotificationDeliveryHistory[];
   uploads?: UploadItem[];
+};
+
+type NotificationDeliveryHistory = {
+  id: string;
+  type: string;
+  channel: "sms" | "email" | "assisted";
+  status: string;
+  subject: string;
+  createdAt: string;
 };
 
 const pendingStages = new Set(["Submitted", "Under Review", "Recommended", "Officer review", "Awaiting decision"]);
@@ -99,7 +109,11 @@ export default function FarmerPortal({
     setLoading(true);
     setLoadError("");
     try {
-      setDashboard(await apiRequest<FarmerDashboardData>("/api/farmer/dashboard"));
+      const [farmerDashboard, notificationHistory] = await Promise.all([
+        apiRequest<FarmerDashboardData>("/api/farmer/dashboard"),
+        apiRequest<{ history: NotificationDeliveryHistory[] }>("/api/farmer/notification-history"),
+      ]);
+      setDashboard({ ...farmerDashboard, notificationHistory: notificationHistory.history });
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Unable to load your farmer dashboard.";
       if (/sign in|expired/i.test(msg)) {
@@ -228,7 +242,7 @@ export default function FarmerPortal({
     );
   }
 
-  const { farmer, applications, programmes, beneficiaries, complaints = [], notifications = [], uploads = [] } = dashboard;
+  const { farmer, applications, programmes, beneficiaries, complaints = [], notifications = [], notificationHistory = [], uploads = [] } = dashboard;
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
   const pendingAppCount = applications.filter((a) => pendingStages.has(a.stage)).length;
   const awaitingBenefitCount = beneficiaries.filter((b) => b.distribution === "Awaiting distribution" || b.distribution === "Scheduled").length;
@@ -319,7 +333,7 @@ export default function FarmerPortal({
         {page === "Notices & Files" && <NoticesPage uploads={uploads} onDownload={downloadAttachment} onRefresh={() => void loadDashboard()} />}
         {page === "Complaints" && <ComplaintsPage complaints={complaints} onSubmit={submitComplaint} />}
         {page === "My farm" && <FarmPage farmer={farmer} onSave={updateFarmer} />}
-        {page === "Notifications" && <NotificationsPage notifications={notifications} onRead={markNotifRead} onReadAll={markAllNotifsRead} />}
+        {page === "Notifications" && <NotificationsPage notifications={notifications} deliveryHistory={notificationHistory} onRead={markNotifRead} onReadAll={markAllNotifsRead} />}
       </main>
       <footer className="portal-footer">
         <span>ASMS Farmer Portal · Ushongo Local Government Area</span>
@@ -510,11 +524,11 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
         <span className="portal-card-icon"><Sprout size={19} /></span>
         <span className="portal-eyebrow">NEW FARMER REGISTRATION</span>
         <h2>Create your profile</h2>
-        <p>{step === "email" ? "Start with your email address." : step === "otp" ? "Check your email for a 6-digit code." : "Complete your farm details."}</p>
+        <p>{step === "email" ? "Email is optional. Continue without it if you prefer SMS updates." : step === "otp" ? "Check your email for a 6-digit code." : "Complete your farm details."}</p>
       </div>
 
       <div className="portal-steps">
-        {["Verify email", "Enter code", "Your details"].map((label, i) => (
+        {["Optional email", "Email code", "Your details"].map((label, i) => (
           <div key={label} className={`portal-step ${i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "done" : i === (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "active" : ""}`}>
             <span>{i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "✓" : i + 1}</span>
             <small>{label}</small>
@@ -530,6 +544,7 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
           </label>
           {error && <div className="portal-form-error" role="alert">{error}</div>}
           <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Sending code..." : "Send verification code"} <ArrowRight size={16} /></button>
+          <button className="portal-secondary-action portal-skip-email" type="button" onClick={() => { setForm((current) => ({ ...current, email: "" })); setStep("details"); setError(""); }}>Continue without email</button>
           <p className="portal-form-switch">Already registered? <button type="button" onClick={() => onModeChange("sign-in")}>Sign in</button></p>
         </form>
       )}
@@ -549,7 +564,7 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
 
       {step === "details" && (
         <form className="portal-form portal-registration-form" onSubmit={submitRegistration} noValidate>
-          <div className="portal-verified-email"><CheckCircle2 size={14} /> Email verified: <strong>{form.email}</strong></div>
+          {form.email && <div className="portal-verified-email"><CheckCircle2 size={14} /> Email verified: <strong>{form.email}</strong></div>}
           <label>Full name<input autoComplete="name" value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Your full name" /></label>
           <label>Phone number
             <input autoComplete="tel" inputMode="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="+234 803 555 0123" />
@@ -1030,11 +1045,11 @@ function FarmPage({ farmer, onSave }: {
     event.preventDefault();
     const phone = normalizePhone(form.phone);
     const farmSize = Number(form.farmSize);
-    if (!form.name.trim() || !form.email.trim() || !form.community.trim() || !form.farmLocation.trim() || !form.farmingType.trim() || !form.farmSize || !form.crops.trim()) {
-      setError("Complete each farm and contact field before saving.");
+    if (!form.name.trim() || !form.community.trim() || !form.farmLocation.trim() || !form.farmingType.trim() || !form.farmSize || !form.crops.trim()) {
+      setError("Complete each required farm field before saving.");
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       setError("Enter a valid email address.");
       return;
     }
@@ -1048,7 +1063,7 @@ function FarmPage({ farmer, onSave }: {
       await onSave({
         ...farmer,
         name: form.name.trim(),
-        email: form.email.trim().toLowerCase(),
+        email: form.email.trim() ? form.email.trim().toLowerCase() : null,
         phone: form.phone.trim(),
         community: form.community.trim(),
         farmLocation: form.farmLocation.trim(),
@@ -1093,8 +1108,9 @@ function FarmPage({ farmer, onSave }: {
   );
 }
 
-function NotificationsPage({ notifications, onRead, onReadAll }: {
+function NotificationsPage({ notifications, deliveryHistory, onRead, onReadAll }: {
   notifications: Notification[];
+  deliveryHistory: NotificationDeliveryHistory[];
   onRead: (id: string) => void;
   onReadAll: () => void;
 }) {
@@ -1125,7 +1141,14 @@ function NotificationsPage({ notifications, onRead, onReadAll }: {
       )}
 
       <section className="portal-section-card portal-notification-list">
-        <div className="portal-section-heading"><div><span className="portal-eyebrow">HISTORY</span><h2>{read.length} read</h2></div></div>
+        <div className="portal-section-heading"><div><span className="portal-eyebrow">HISTORY</span><h2>{deliveryHistory.length} SMS / email attempts</h2></div></div>
+        {deliveryHistory.map((item) => (
+          <div key={item.id} className="portal-notification portal-delivery-history">
+            <span className={`portal-programme-icon delivery-channel-${item.channel}`}>{item.channel === "sms" ? <MessageSquareWarning size={17} /> : item.channel === "email" ? <FileText size={17} /> : <CircleHelp size={17} />}</span>
+            <div><strong>{item.subject}</strong><small>{item.channel.toUpperCase()} · {item.status === "simulated" ? "Simulated (not sent)" : item.status === "accepted" ? "Accepted by provider; delivery not confirmed" : item.status}</small><span className="portal-notif-time">{item.createdAt}</span></div>
+          </div>
+        ))}
+        <div className="portal-section-heading portal-inapp-history-heading"><div><span className="portal-eyebrow">IN-PORTAL UPDATES</span><h2>{read.length} read</h2></div></div>
         {notifications.length === 0 ? (
           <EmptyMessage icon={<Bell size={20} />} title="No notifications yet" text="Updates from ASMS staff will appear here." />
         ) : read.length === 0 ? (

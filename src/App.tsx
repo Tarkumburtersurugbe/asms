@@ -820,7 +820,7 @@ function SectionPage({
   if (section === "Budgets") return <BudgetsPage budgets={data.budgets} query={q} isAdmin={isAdmin} onUpdate={onBudgetUpdate} onExport={onExport} />;
   if (section === "Uploads & Notices") return <UploadsPage uploads={data.uploads} query={q} isAdmin={isAdmin} onToggle={onUploadToggle} onDelete={onUploadDelete} onToast={onToast} />;
   if (section === "Complaints") return <ComplaintsPage complaints={data.complaints} query={q} onUpdate={onComplaintUpdate} onExport={onExport} />;
-  if (section === "Notifications") return <NotificationsPage notifications={data.notifications} onRead={onNotificationRead} onReadAll={onNotificationsReadAll} />;
+  if (section === "Notifications") return <NotificationsPage notifications={data.notifications} isAdmin={isAdmin} onRead={onNotificationRead} onReadAll={onNotificationsReadAll} />;
   if (section === "Blockchain") return <BlockchainPage overview={data.blockchain} data={data} query={q} isAdmin={isAdmin} onAnchor={onAnchorRecord} onVerify={onVerifyAnchor} />;
   if (section === "Audit log") return <AuditLogPage entries={data.auditLog} query={q} onExport={onExport} />;
   return <ReportsPage farmers={data.farmers} applications={data.applications} beneficiaries={data.beneficiaries} batches={data.batches} onExport={onExport} />;
@@ -1344,8 +1344,9 @@ function ComplaintsPage({ complaints, query, onUpdate, onExport }: {
   );
 }
 
-function NotificationsPage({ notifications, onRead, onReadAll }: {
+function NotificationsPage({ notifications, isAdmin, onRead, onReadAll }: {
   notifications: Notification[];
+  isAdmin: boolean;
   onRead: (id: string) => Promise<void>;
   onReadAll: () => Promise<void>;
 }) {
@@ -1384,7 +1385,128 @@ function NotificationsPage({ notifications, onRead, onReadAll }: {
           {notifications.length === 0 && <EmptyState query={false} />}
         </div>
       </div>
+      {isAdmin && <ChannelNotificationManagement />}
     </>
+  );
+}
+
+type ChannelMetrics = {
+  sms: number;
+  email: number;
+  delivered: number;
+  failed: number;
+  pending: number;
+  simulated: number;
+  blocked: number;
+  accepted: number;
+  smsDeliveryRate: number;
+  emailDeliveryRate: number;
+};
+
+type ChannelDelivery = {
+  id: string;
+  farmer: string;
+  farmerId: string;
+  channel: "sms" | "email" | "assisted";
+  destination: string | null;
+  status: string;
+  subject: string;
+  eventType: string;
+  createdAt: string;
+  attempts: number;
+  error?: string;
+};
+
+function ChannelNotificationManagement() {
+  const [metrics, setMetrics] = useState<ChannelMetrics | null>(null);
+  const [deliveries, setDeliveries] = useState<ChannelDelivery[]>([]);
+  const [audit, setAudit] = useState<Array<{ id: string; action: string; actor: string; farmer: string; channel: string; subject: string; detail?: string; createdAt: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retrying, setRetrying] = useState("");
+
+  const refresh = async () => {
+    setError("");
+    try {
+      const result = await apiRequest<{
+        metrics: ChannelMetrics;
+        deliveries: ChannelDelivery[];
+        audit: typeof audit;
+      }>("/api/admin/notification-deliveries");
+      setMetrics(result.metrics);
+      setDeliveries(result.deliveries);
+      setAudit(result.audit);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load delivery records.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, []);
+
+  const retry = async (id: string) => {
+    setRetrying(id);
+    setError("");
+    try {
+      await apiRequest(`/api/admin/notification-deliveries/${encodeURIComponent(id)}/retry`, { method: "POST" });
+      await refresh();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not retry delivery.");
+    } finally {
+      setRetrying("");
+    }
+  };
+
+  return (
+    <section className="channel-management">
+      <div className="list-toolbar"><div><h2>SMS &amp; email delivery</h2><p>Provider acceptance is not the same as confirmed delivery. Simulator messages are never reported as sent.</p></div><button className="button button-secondary compact" onClick={() => void refresh()}>Refresh</button></div>
+      {error && <div className="load-error-banner" role="alert">{error}</div>}
+      {loading ? <div className="data-loading">Loading channel delivery history...</div> : (
+        <>
+          <div className="channel-metrics">
+            {[
+              ["SMS attempts", metrics?.sms ?? 0],
+              ["Emails sent", metrics?.email ?? 0],
+              ["Provider confirmed", metrics?.delivered ?? 0],
+              ["Accepted / pending", (metrics?.accepted ?? 0) + (metrics?.pending ?? 0)],
+              ["Failed", metrics?.failed ?? 0],
+              ["SMS delivery rate", `${metrics?.smsDeliveryRate ?? 0}%`],
+              ["Email delivery rate", `${metrics?.emailDeliveryRate ?? 0}%`],
+            ].map(([label, value]) => <div className="channel-metric" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+          </div>
+          <div className="panel list-panel">
+            <div className="list-toolbar"><div><h2>Delivery history <span className="result-count">{deliveries.length}</span></h2></div></div>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead><tr><th>TIME</th><th>FARMER</th><th>CHANNEL</th><th>SUBJECT</th><th>STATUS</th><th>ATTEMPTS</th><th /></tr></thead>
+                <tbody>
+                  {deliveries.map((item) => (
+                    <tr key={item.id}>
+                      <td>{item.createdAt}</td>
+                      <td>{item.farmer}<small className="channel-farmer-id">{item.farmerId}</small></td>
+                      <td>{item.channel.toUpperCase()}</td>
+                      <td>{item.subject}{item.error && <small className="channel-delivery-error">{item.error}</small>}</td>
+                      <td><span className={`channel-status ${item.status}`}>{item.status === "simulated" ? "simulated · not sent" : item.status}</span></td>
+                      <td>{item.attempts}</td>
+                      <td>{item.status === "failed" && <button className="button button-secondary compact" disabled={retrying === item.id} onClick={() => void retry(item.id)}>{retrying === item.id ? "Retrying..." : "Retry"}</button>}</td>
+                    </tr>
+                  ))}
+                  {deliveries.length === 0 && <tr><td colSpan={7}>No SMS or email delivery attempts yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="panel list-panel channel-audit-panel">
+            <div className="list-toolbar"><div><h2>Notification audit trail</h2><p>Dispatch, callback, failure, and retry events.</p></div></div>
+            <div className="channel-audit-list">
+              {audit.map((entry) => <div key={entry.id}><strong>{entry.action.replace(/_/g, " ")}</strong><span>{entry.farmer} · {entry.channel} · {entry.subject}</span><small>{entry.actor} · {entry.createdAt}{entry.detail ? ` · ${entry.detail}` : ""}</small></div>)}
+              {audit.length === 0 && <p>No notification audit entries yet.</p>}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -1851,8 +1973,8 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
       record = { staffRole, email: email.trim().toLowerCase() };
       password = pw;
     } else if (isFarmer) {
-      if (!name.trim() || !email.trim() || !phone.trim() || !community.trim() || !farmLocation.trim() || !farmSize || !farmingType || !crops.trim() || !pw) { setError("Complete all fields."); return; }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError("Enter a valid email address."); return; }
+      if (!name.trim() || !phone.trim() || !community.trim() || !farmLocation.trim() || !farmSize || !farmingType || !crops.trim() || !pw) { setError("Complete all required fields."); return; }
+      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError("Enter a valid email address or leave it blank."); return; }
       const digits = phone.replace(/\D/g, "");
       if (digits.length < 10 || digits.length > 15) { setError("Phone number must contain 10 to 15 digits."); return; }
       if (!Number.isFinite(Number(farmSize)) || Number(farmSize) <= 0) { setError("Farm size must be greater than zero."); return; }
@@ -1861,7 +1983,7 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
       record = {
         id: "PENDING",
         name: name.trim(),
-        email: email.trim().toLowerCase(),
+        email: email.trim() ? email.trim().toLowerCase() : null,
         community: community.trim(),
         phone: phone.trim(),
         farms: 1,
@@ -1970,7 +2092,7 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
           {isFarmer && (
             <>
               <label>Full name<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Aondoakaa Iorfa" /></label>
-              <label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              <label>Email address (optional)<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /><small>Phone notifications work without email.</small></label>
               <label>Community<input value={community} onChange={(e) => setCommunity(e.target.value)} /></label>
               <label>Phone number<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
               <label>Farm location<input value={farmLocation} onChange={(e) => setFarmLocation(e.target.value)} /></label>

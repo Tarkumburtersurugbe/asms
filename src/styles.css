@@ -886,3 +886,59 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   .modal { max-width: calc(100vw - 24px); margin: 12px; max-height: calc(100vh - 40px); overflow-y: auto; }
   .modal textarea { max-width: 100%; }
 }
+
+.portal-skip-email { justify-content: center; min-height: 42px; margin-top: 8px; font-size: 11px; }
+.channel-management { display: grid; gap: 12px; margin-top: 18px; }
+.channel-management > .list-toolbar { border: 1px solid var(--border); border-radius: 9px; background: #fff; }
+.channel-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 9px; }
+.channel-metric { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: #fff; }
+.channel-metric span { color: var(--muted); font-size: 11px; }
+.channel-metric strong { color: var(--text); font-size: 20px; }
+.channel-farmer-id, .channel-delivery-error { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; white-space: normal; }
+.channel-delivery-error { color: #a33a32; max-width: 240px; }
+.channel-status { display: inline-flex; padding: 4px 7px; border-radius: 12px; background: #f0f2ef; font-size: 10px; white-space: nowrap; }
+.channel-status.failed { background: #fff0ef; color: #a33a32; }
+.channel-status.delivered { background: #edf6ef; color: #287346; }
+.channel-status.accepted, .channel-status.pending { background: #fff7e7; color: #8b671c; }
+.channel-status.simulated { background: #edf3fa; color: #3e6489; }
+.channel-status.blocked { background: #fff0ef; color: #a33a32; }
+.channel-audit-panel { margin-bottom: 20px; }
+.channel-audit-list { display: grid; }
+.channel-audit-list > div { display: grid; gap: 4px; padding: 11px 16px; border-top: 1px solid var(--border); }
+.channel-audit-list strong { font-size: 12px; text-transform: capitalize; }
+.channel-audit-list span, .channel-audit-list small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.portal-delivery-history { align-items: flex-start; padding: 10px 0; }
+.portal-delivery-history > div { min-width: 0; overflow-wrap: anywhere; }
+.delivery-channel-sms { color: #267343; }
+.delivery-channel-email { color: #456b90; }
+.delivery-channel-assisted { color: #9a6c20; }
+.portal-inapp-history-heading { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--portal-line); }
+
+@media (max-width: 620px) {
+  .portal-account { gap: 4px; }
+  .portal-account-button { min-width: 34px; }
+  .portal-main, .portal-access-main { width: 100%; }
+  .portal-access-card, .portal-section-card { min-width: 0; }
+  .portal-profile-details { grid-template-columns: 1fr; gap: 15px; }
+  .portal-programme-card { align-items: flex-start; flex-wrap: wrap; padding: 13px; }
+  .portal-programme-info { flex: 1 1 calc(100% - 55px); }
+  .portal-programme-card > .portal-apply-button { margin-left: 46px; }
+  .portal-section-heading, .portal-page-heading { flex-wrap: wrap; }
+  .portal-notification { align-items: flex-start; flex-wrap: wrap; padding: 10px 0; }
+  .portal-notification > div { min-width: 0; overflow-wrap: anywhere; }
+  .portal-notification > .portal-text-button { margin-left: 44px; }
+  .channel-management .list-toolbar { align-items: flex-start; }
+  .channel-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .channel-metric { padding: 11px; }
+  .channel-metric span { font-size: 10px; }
+  .channel-metric strong { font-size: 18px; }
+  .channel-management th, .channel-management td { white-space: normal; }
+}
+
+@media (max-width: 390px) {
+  .portal-account > .portal-text-button { width: 32px; }
+  .portal-brand { gap: 6px; }
+  .portal-brand strong { font-size: 14px; }
+  .portal-signout-button { min-width: 34px; min-height: 38px; }
+  .channel-metrics { grid-template-columns: 1fr 1fr; }
+}
