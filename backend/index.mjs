@@ -523,7 +523,8 @@ app.post("/api/mobile/auth/register", async (req, res, next) => {
       subject: "Welcome to ASMS",
       body: `Your ASMS farmer profile is registered. Your Farmer ID is ${farmer.id}. Keep it safe for sign-in and follow-up.`,
       idempotencyKey: `registration:${farmer.id}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
     pushStaffNotification("info", "New farmer registered", `${farmer.name} (${farmer.id}) from ${farmer.community} registered via mobile.`, "Farmers");
     recordAudit({ actor: user.email || farmer.id, actorRole: "farmer", action: "REGISTER_FARMER", resource: "Farmer", resourceId: farmer.id, detail: `Self-registered (${farmer.community})`, ipAddress: req.ip });
     res.status(201).json({ user: publicUser(user), farmer, token });
@@ -761,7 +762,8 @@ app.post("/api/farmers/register", async (req, res, next) => {
       subject: "Welcome to ASMS",
       body: `Your ASMS farmer profile is registered. Your Farmer ID is ${farmer.id}. Keep it safe for sign-in and follow-up.`,
       idempotencyKey: `registration:${farmer.id}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
     pushStaffNotification("info", "New farmer registered", `${farmer.name} (${farmer.id}) from ${farmer.community} registered on the farmer portal.`, "Farmers");
     recordAudit({ actor: user.email || farmer.id, actorRole: "farmer", action: "REGISTER_FARMER", resource: "Farmer", resourceId: farmer.id, detail: `Self-registered (${farmer.community})`, ipAddress: req.ip });
     res.status(201).json({ user: publicUser(user), farmer });
@@ -785,7 +787,8 @@ app.post("/api/admin/farmers", requestUser, requireRole("admin", "staff"), async
       subject: "Farmer profile created",
       body: `An authorized officer created your ASMS farmer profile. Your Farmer ID is ${farmer.id}.`,
       idempotencyKey: `registration:${farmer.id}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
     recordAudit({ actor: req.auth.email, actorRole: req.auth.role, action: "ASSISTED_REGISTER_FARMER", resource: "Farmer", resourceId: farmer.id, detail: `${farmer.name} (${farmer.community})`, ipAddress: req.ip });
     res.status(201).json({ farmer });
   } catch (error) {
@@ -829,7 +832,8 @@ app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin
       subject: `Verification: ${status}`,
       body: `Your farmer verification status was updated to "${status}" (${verificationType}).${note ? ` Note: ${note}` : ""}`,
       idempotencyKey: `verification:${farmer.id}:${status}:${new Date().toISOString()}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
   }
   recordAudit({
     actor: req.auth.email,
@@ -1094,7 +1098,11 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
         smsBody: decisionText,
         emailBody: decisionText,
         idempotencyKey: `application_decision:${existing.reference}:${nextStage}`,
-      });
+      }).catch((e) => {
+        // Delivery failure must never crash the approval — it is logged to notification_deliveries
+        console.error(`[ASMS] notifyFarmer failed for ${existing.reference}:`, e?.message ?? e);
+      })
+      .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
     }
 
     if (nextStage === "Recommended" || nextStage === "Awaiting decision") {
@@ -1165,7 +1173,8 @@ app.patch("/api/admin/beneficiaries/:id", requestUser, requireRole("admin", "sta
       subject: "Subsidy distribution completed",
       body: `Your ${existing.programme} benefit (${existing.id}) has been marked as received.`,
       idempotencyKey: `distribution_completed:${existing.id}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
   }
   recordAudit({
     actor: req.auth.email,
@@ -1198,7 +1207,8 @@ app.post("/api/vouchers/redeem", requestUser, requireRole("admin", "staff"), asy
       subject: "Voucher redemption successful",
       body: `Your subsidy voucher for application ${voucher.application_reference} has been redeemed successfully.`,
       idempotencyKey: `voucher_redeemed:${voucher.id}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
     pushFarmerNotification(voucher.farmer_id, "success", "Voucher redeemed", `Your subsidy voucher for application ${voucher.application_reference} has been redeemed.`);
     recordAudit({
       actor: req.auth.email,
@@ -1291,7 +1301,8 @@ app.patch("/api/admin/distribution-batches/:id", requestUser, requireRole("admin
             subject: "Subsidy distribution completed",
             body: `The ${existing.programme} distribution batch for ${existing.location} is complete. Follow your ASMS portal for your individual benefit status.`,
             idempotencyKey: `distribution_batch_completed:${existing.id}:${farmerId}`,
-          });
+          })
+          .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
         }
       }
     }
@@ -1998,7 +2009,8 @@ async function notifyExpiringVouchers() {
       subject: "Subsidy voucher approaching expiry",
       body: `Your subsidy voucher for application ${voucher.application_reference} expires on ${new Date(voucher.expires_at).toLocaleDateString("en-NG")}. Redeem it with an authorized agro-dealer before then.`,
       idempotencyKey: `voucher_expiring:${voucher.id}`,
-    });
+    })
+    .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });
   }
 }
 
