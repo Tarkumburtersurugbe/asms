@@ -13,7 +13,7 @@
     "create-staff": "node backend/create-staff.mjs",
     "test": "node --test backend/*.test.mjs",
     "lint": "tsc -b",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && NODE_ENV=production vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000"
   },
   "dependencies": {
