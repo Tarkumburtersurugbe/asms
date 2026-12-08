@@ -30,7 +30,8 @@ import {
   validatePassword,
   verifyPassword,
 } from "./passwords.mjs";
-import { isMailerConfigured, sendVerificationEmail } from "./mailer.mjs";
+import { isMailerConfigured, isEmailDomainReceivable, sendVerificationEmail } from "./mailer.mjs";
+import { isSmsConfigured, toNigerianE164, sendPhoneVerificationSms } from "./sms.mjs";
 import {
   getNotificationMetrics,
   hasNotificationChannel,
@@ -578,7 +579,19 @@ app.post("/api/verify/email/send", async (req, res, next) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: "Enter a valid email address." });
     }
+
+    // Email service must be configured — no fake-email bypass
+    if (!isMailerConfigured()) {
+      return res.status(503).json({ error: "Email verification is temporarily unavailable. The administrator has not configured the email service yet. Please try again later." });
+    }
+
     if (!enforceLimit(req, res, "otp-send", 5, 15 * 60 * 1000)) return;
+
+    // Domain must have real mail servers — rejects fake/typo/disposable domains
+    const domainCheck = await isEmailDomainReceivable(email);
+    if (!domainCheck.receivable) {
+      return res.status(400).json({ error: domainCheck.reason });
+    }
 
     db.prepare("DELETE FROM email_verifications WHERE expires_at <= ?").run(Date.now());
 
@@ -596,14 +609,10 @@ app.post("/api/verify/email/send", async (req, res, next) => {
     db.prepare("INSERT INTO email_verifications (id, email, code_hash, purpose, expires_at) VALUES (?, ?, ?, 'registration', ?)")
       .run(id, email, codeHash, expiresAt);
 
-    const result = await sendVerificationEmail(email, code, "registration");
+    // Actually deliver the code to the email — this is what proves it's real
+    await sendVerificationEmail(email, code, "registration");
 
-    res.json({
-      ok: true,
-      verificationId: id,
-      devMode: result.devMode ?? false,
-      ...(result.devMode ? { devCode: code } : {}),
-    });
+    res.json({ ok: true, verificationId: id });
   } catch (error) {
     next(error);
   }
@@ -640,28 +649,109 @@ app.post("/api/verify/email/confirm", (req, res) => {
   res.json({ ok: true, email: record.email });
 });
 
+// ── Phone verification (SMS OTP) ─────────────────────────────────────────────
+app.post("/api/verify/phone/send", async (req, res, next) => {
+  try {
+    const { phone } = req.body ?? {};
+    const e164 = toNigerianE164(phone);
+    if (!e164) {
+      return res.status(400).json({ error: "Enter a valid Nigerian phone number (e.g. +234 803 555 0123)." });
+    }
+    if (!isSmsConfigured()) {
+      return res.status(503).json({ error: "Phone verification is temporarily unavailable. The administrator has not configured the SMS service yet. Please try again later." });
+    }
+    if (!enforceLimit(req, res, "sms-send", 5, 15 * 60 * 1000)) return;
+
+    db.prepare("DELETE FROM phone_verifications WHERE expires_at <= ?").run(Date.now());
+
+    const existing = db.prepare("SELECT 1 FROM users WHERE phone_normalized = ? AND role = 'farmer'").get(e164.replace("+", ""));
+    if (existing) {
+      return res.status(409).json({ error: "An account already uses that phone number. Sign in instead." });
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = createHash("sha256").update(code).digest("hex");
+    const id = randomUUID();
+    const expiresAt = Date.now() + 15 * 60 * 1000;
+
+    db.prepare("DELETE FROM phone_verifications WHERE phone = ? AND purpose = 'registration'").run(e164);
+    db.prepare("INSERT INTO phone_verifications (id, phone, code_hash, purpose, expires_at) VALUES (?, ?, ?, 'registration', ?)")
+      .run(id, e164, codeHash, expiresAt);
+
+    await sendPhoneVerificationSms(e164, code);
+
+    res.json({ ok: true, verificationId: id, phone: e164 });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/verify/phone/confirm", (req, res) => {
+  const { verificationId, code } = req.body ?? {};
+  if (!verificationId || !code) {
+    return res.status(400).json({ error: "Verification ID and code are required." });
+  }
+  db.prepare("DELETE FROM phone_verifications WHERE expires_at <= ?").run(Date.now());
+
+  const record = db.prepare("SELECT * FROM phone_verifications WHERE id = ? AND purpose = 'registration'").get(verificationId);
+  if (!record) {
+    return res.status(404).json({ error: "Verification session not found or expired. Request a new code." });
+  }
+  if (record.verified) {
+    return res.json({ ok: true, phone: record.phone, alreadyVerified: true });
+  }
+  if (record.attempts >= 5) {
+    db.prepare("DELETE FROM phone_verifications WHERE id = ?").run(verificationId);
+    return res.status(429).json({ error: "Too many incorrect attempts. Request a new code." });
+  }
+
+  const codeHash = createHash("sha256").update(String(code).trim()).digest("hex");
+  if (codeHash !== record.code_hash) {
+    db.prepare("UPDATE phone_verifications SET attempts = attempts + 1 WHERE id = ?").run(verificationId);
+    const remaining = 4 - record.attempts;
+    return res.status(400).json({ error: `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.` });
+  }
+
+  db.prepare("UPDATE phone_verifications SET verified = 1 WHERE id = ?").run(verificationId);
+  res.json({ ok: true, phone: record.phone });
+});
+
 app.post("/api/farmers/register", async (req, res, next) => {
   try {
     if (!enforceLimit(req, res, "register", 5, 60 * 60 * 1000)) return;
 
+    // Email verification is MANDATORY
+    const { emailVerificationId, phoneVerificationId } = req.body ?? {};
+    if (!emailVerificationId) {
+      return res.status(400).json({ error: "Email verification is required. Verify your email first." });
+    }
+    const emailVer = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(emailVerificationId);
+    if (!emailVer || emailVer.expires_at <= Date.now()) {
+      return res.status(400).json({ error: "Email verification expired. Request a new code." });
+    }
     const submittedEmail = optionalEmail(req.body?.email);
-    const verificationId = typeof req.body?.verificationId === "string" ? req.body.verificationId : "";
-    if (submittedEmail) {
-      if (!verificationId) return res.status(400).json({ error: "Verify the optional email address, or register without email." });
-      const verRecord = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(verificationId);
-      if (!verRecord || verRecord.expires_at <= Date.now()) {
-        return res.status(400).json({ error: "Email verification expired. Request a new code or register without email." });
-      }
-      if (submittedEmail !== verRecord.email) {
-        return res.status(400).json({ error: "The email address does not match the verified email. Start over." });
-      }
-    } else if (verificationId) {
-      db.prepare("DELETE FROM email_verifications WHERE id = ? AND purpose = 'registration'").run(verificationId);
+    if (!submittedEmail || submittedEmail !== emailVer.email) {
+      return res.status(400).json({ error: "The email address does not match the verified email. Start over." });
+    }
+
+    // Phone verification is MANDATORY
+    if (!phoneVerificationId) {
+      return res.status(400).json({ error: "Phone verification is required. Verify your phone number first." });
+    }
+    const phoneVer = db.prepare("SELECT * FROM phone_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(phoneVerificationId);
+    if (!phoneVer || phoneVer.expires_at <= Date.now()) {
+      return res.status(400).json({ error: "Phone verification expired. Request a new code." });
+    }
+    const submittedPhone = toNigerianE164(req.body?.phone);
+    if (!submittedPhone || submittedPhone !== phoneVer.phone) {
+      return res.status(400).json({ error: "The phone number does not match the verified number. Start over." });
     }
 
     const { user, farmer } = await createFarmerAccount(req.body);
 
-    if (verificationId) db.prepare("DELETE FROM email_verifications WHERE id = ?").run(verificationId);
+    // Consume both verification tokens
+    db.prepare("DELETE FROM email_verifications WHERE id = ?").run(emailVerificationId);
+    db.prepare("DELETE FROM phone_verifications WHERE id = ?").run(phoneVerificationId);
 
     await startSession(user, res, req);
     pushFarmerNotification(farmer.id, "info", "Welcome to ASMS", `Your Farmer ID is ${farmer.id}. Complete your farm profile and wait for officer verification before applying.`);

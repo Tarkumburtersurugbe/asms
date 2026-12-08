@@ -8,11 +8,16 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
-      host: "0.0.0.0",
+      host: "127.0.0.1",
       port: 5173,
       allowedHosts: true,
-      hmr: false,
-      ws: false,
+      proxy: {
+        "/api": `http://127.0.0.1:${apiPort}`,
+      },
+    },
+    preview: {
+      host: "0.0.0.0",
+      port: 3000,
       proxy: {
         "/api": `http://127.0.0.1:${apiPort}`,
       },

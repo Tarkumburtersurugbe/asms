@@ -1,5 +1,10 @@
 import nodemailer from "nodemailer";
+import { resolveMx } from "node:dns/promises";
 
+// ── SMTP configuration ───────────────────────────────────────────────────────
+// Required env vars: SMTP_HOST, SMTP_USER, SMTP_PASS (optional: SMTP_PORT,
+// SMTP_SECURE, SMTP_FROM). Without them, registration CANNOT complete —
+// codes are never exposed to the client.
 const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
 const transporter = smtpConfigured
@@ -11,8 +16,35 @@ const transporter = smtpConfigured
     })
   : null;
 
+// Known disposable/inbox services that exist solely to bypass verification
+const DISPOSABLE_DOMAINS = new Set([
+  "mailinator.com", "tempmail.com", "temp-mail.org", "10minutemail.com",
+  "guerrillamail.com", "yopmail.com", "trashmail.com", "sharklasers.com",
+  "getnada.com", "dispostable.com", "throwawaymail.com", "maildrop.cc",
+  "fakeinbox.com", "mytemp.email", "mohmal.com", "emailondeck.com",
+]);
+
 export function isMailerConfigured() {
   return smtpConfigured;
+}
+
+// Verify the email's domain actually has mail servers (MX records).
+// Catches fake domains like "test@gmai.con" or "user@fakedomain.xyz".
+export async function isEmailDomainReceivable(email) {
+  const domain = String(email).split("@")[1]?.toLowerCase().trim();
+  if (!domain) return { receivable: false, reason: "Invalid email address." };
+  if (DISPOSABLE_DOMAINS.has(domain)) {
+    return { receivable: false, reason: "Disposable email addresses are not accepted. Use your real email." };
+  }
+  try {
+    const mx = await resolveMx(domain);
+    if (!mx || mx.length === 0) {
+      return { receivable: false, reason: "This email domain cannot receive mail. Check the spelling of your email address." };
+    }
+    return { receivable: true, reason: "" };
+  } catch {
+    return { receivable: false, reason: "This email domain could not be verified. Check the spelling and try again." };
+  }
 }
 
 export async function sendNotificationEmail({ to, subject, text, html }) {
@@ -23,19 +55,14 @@ export async function sendNotificationEmail({ to, subject, text, html }) {
   }
   const result = await transporter.sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to,
-    subject,
-    text,
-    html,
+    to, subject, text, html,
   });
   return { status: "accepted", providerMessageId: result.messageId || null };
 }
 
 export async function sendVerificationEmail(toEmail, code, purpose = "registration") {
   const subject = "ASMS — verify your email";
-  const text = `Your ASMS verification code is: ${code}
-
-This code expires in 15 minutes. If you did not request it, ignore this email.`;
+  const text = `Your ASMS verification code is: ${code}\n\nThis code expires in 15 minutes. If you did not request it, ignore this email.`;
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e9df;border-radius:10px">
       <h2 style="color:#17613d;margin:0 0 8px">ASMS Farmer Portal</h2>
@@ -45,22 +72,16 @@ This code expires in 15 minutes. If you did not request it, ignore this email.`;
     </div>`;
 
   if (!smtpConfigured) {
-    if (process.env.NODE_ENV === "production") throw new Error("Email provider is not configured.");
-    console.log(`[DEV MAIL] Verification code for ${toEmail} (${purpose}): ${code}`);
-    return { delivered: false, devMode: true };
+    // No code leak — registration is blocked until SMTP is configured.
+    throw Object.assign(new Error("Email service is not configured. Contact the administrator."), { status: 503 });
   }
 
-  try {
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail,
-      subject,
-      text,
-      html,
-    });
-    return { delivered: true };
-  } catch (error) {
-    console.error("Failed to send verification email:", error.message);
-    throw error;
-  }
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: toEmail,
+    subject,
+    text,
+    html,
+  });
+  return { delivered: true };
 }

@@ -443,41 +443,78 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
   onSignedIn: (user: AuthUser) => void;
   onModeChange: (mode: EntryMode) => void;
 }) {
-  const [step, setStep] = useState<"email" | "otp" | "details">("email");
+  // 4 steps: email → email code → phone → phone code → details
+  const [step, setStep] = useState<"email" | "email-otp" | "phone" | "phone-otp" | "details">("email");
   const [emailInput, setEmailInput] = useState("");
-  const [verificationId, setVerificationId] = useState("");
-  const [otp, setOtp] = useState("");
-  const [devCode, setDevCode] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [emailVerId, setEmailVerId] = useState("");
+  const [phoneVerId, setPhoneVerId] = useState("");
+  const [emailOtp, setEmailOtp] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
   const [form, setForm] = useState<FarmerFormData>(blankFarmer);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const update = (key: keyof FarmerFormData, value: string) => setForm((f) => ({ ...f, [key]: value }));
 
-  const sendOtp = async (e: FormEvent) => {
+  const stepIndex = step === "email" ? 0 : step === "email-otp" ? 1 : step === "phone" ? 2 : step === "phone-otp" ? 3 : 4;
+
+  const sendEmailOtp = async (e: FormEvent) => {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput.trim())) {
       setError("Enter a valid email address."); return;
     }
     setError(""); setBusy(true);
     try {
-      const r = await apiRequest<{ ok: boolean; verificationId: string; devMode?: boolean; devCode?: string }>(
-        "/api/verify/email/send", { method: "POST", body: JSON.stringify({ email: emailInput.trim().toLowerCase() }) }
-      );
-      setVerificationId(r.verificationId);
-      if (r.devMode && r.devCode) setDevCode(r.devCode);
+      const r = await apiRequest<{ ok: boolean; verificationId: string }>("/api/verify/email/send", {
+        method: "POST", body: JSON.stringify({ email: emailInput.trim().toLowerCase() }),
+      });
+      setEmailVerId(r.verificationId);
       setForm((f) => ({ ...f, email: emailInput.trim().toLowerCase() }));
-      setStep("otp");
+      setStep("email-otp");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send code.");
+      setError(err instanceof Error ? err.message : "Could not send code. Check the address and try again.");
     } finally { setBusy(false); }
   };
 
-  const confirmOtp = async (e: FormEvent) => {
+  const confirmEmailOtp = async (e: FormEvent) => {
     e.preventDefault();
-    if (otp.trim().length !== 6) { setError("Enter the 6-digit code from your email."); return; }
+    if (emailOtp.trim().length !== 6) { setError("Enter the 6-digit code from your email."); return; }
     setError(""); setBusy(true);
     try {
-      await apiRequest("/api/verify/email/confirm", { method: "POST", body: JSON.stringify({ verificationId, code: otp.trim() }) });
+      await apiRequest("/api/verify/email/confirm", {
+        method: "POST", body: JSON.stringify({ verificationId: emailVerId, code: emailOtp.trim() }),
+      });
+      setStep("phone");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Incorrect code.");
+    } finally { setBusy(false); }
+  };
+
+  const sendPhoneOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    const check = validateNigerianPhone(phoneInput);
+    if (!check.valid) { setError(check.message); return; }
+    setError(""); setBusy(true);
+    try {
+      const r = await apiRequest<{ ok: boolean; verificationId: string; phone: string }>("/api/verify/phone/send", {
+        method: "POST", body: JSON.stringify({ phone: phoneInput.trim() }),
+      });
+      setPhoneVerId(r.verificationId);
+      setForm((f) => ({ ...f, phone: r.phone }));
+      setStep("phone-otp");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send SMS code.");
+    } finally { setBusy(false); }
+  };
+
+  const confirmPhoneOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (phoneOtp.trim().length !== 6) { setError("Enter the 6-digit code sent to your phone."); return; }
+    setError(""); setBusy(true);
+    try {
+      await apiRequest("/api/verify/phone/confirm", {
+        method: "POST", body: JSON.stringify({ verificationId: phoneVerId, code: phoneOtp.trim() }),
+      });
       setStep("details");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Incorrect code.");
@@ -487,11 +524,9 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
   const submitRegistration = async (e: FormEvent) => {
     e.preventDefault();
     const crops = form.crops.split(",").map((c) => c.trim()).filter(Boolean);
-    if (!form.name.trim() || !form.phone.trim() || !form.community.trim() || !form.farmLocation.trim() || !form.farmingType || crops.length === 0 || !form.farmSize || !form.password || !form.confirmPassword) {
+    if (!form.name.trim() || !form.community.trim() || !form.farmLocation.trim() || !form.farmingType || crops.length === 0 || !form.farmSize || !form.password || !form.confirmPassword) {
       setError("Complete all fields."); return;
     }
-    const phoneCheck = validateNigerianPhone(form.phone);
-    if (!phoneCheck.valid) { setError(phoneCheck.message); return; }
     if (form.password.length < 6 || form.password.length > 8) { setError("Password must be 6–8 characters."); return; }
     if (form.password !== form.confirmPassword) { setError("Passwords do not match."); return; }
     setError(""); setBusy(true);
@@ -501,14 +536,15 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email,
-          phone: form.phone.trim(),
+          phone: form.phone,
           community: form.community.trim(),
           farmLocation: form.farmLocation.trim(),
           farmSize: Number(form.farmSize),
           farmingType: form.farmingType,
           crops,
           password: form.password,
-          verificationId,
+          emailVerificationId: emailVerId,
+          phoneVerificationId: phoneVerId,
         }),
       });
       if (!isAuthUser(result.user) || result.user.role !== "farmer") throw new Error("Account could not be verified.");
@@ -518,58 +554,83 @@ function RegistrationForm({ onSignedIn, onModeChange }: {
     } finally { setBusy(false); }
   };
 
+  const stepLabels = ["Email", "Email code", "Phone", "Phone code", "Your details"];
+
   return (
     <>
       <div className="portal-card-heading">
         <span className="portal-card-icon"><Sprout size={19} /></span>
         <span className="portal-eyebrow">NEW FARMER REGISTRATION</span>
         <h2>Create your profile</h2>
-        <p>{step === "email" ? "Email is optional. Continue without it if you prefer SMS updates." : step === "otp" ? "Check your email for a 6-digit code." : "Complete your farm details."}</p>
+        <p>{step === "email" ? "Start with your email address."
+          : step === "email-otp" ? "Enter the 6-digit code sent to your email."
+          : step === "phone" ? "Now verify your phone number."
+          : step === "phone-otp" ? "Enter the 6-digit code sent by SMS."
+          : "Complete your farm details."}</p>
       </div>
 
       <div className="portal-steps">
-        {["Optional email", "Email code", "Your details"].map((label, i) => (
-          <div key={label} className={`portal-step ${i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "done" : i === (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "active" : ""}`}>
-            <span>{i < (step === "email" ? 0 : step === "otp" ? 1 : 2) ? "✓" : i + 1}</span>
+        {stepLabels.map((label, i) => (
+          <div key={label} className={`portal-step ${i < stepIndex ? "done" : i === stepIndex ? "active" : ""}`}>
+            <span>{i < stepIndex ? "✓" : i + 1}</span>
             <small>{label}</small>
           </div>
         ))}
       </div>
 
       {step === "email" && (
-        <form className="portal-form" onSubmit={sendOtp} noValidate>
+        <form className="portal-form" onSubmit={sendEmailOtp} noValidate>
           <label>Email address
             <input type="email" autoComplete="email" autoFocus value={emailInput} onChange={(e) => setEmailInput(e.target.value)} placeholder="yourname@example.com" />
-            <small>A 6-digit verification code will be sent to this address.</small>
+            <small>A 6-digit code will be sent to this address. You must be able to receive it.</small>
           </label>
           {error && <div className="portal-form-error" role="alert">{error}</div>}
-          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Sending code..." : "Send verification code"} <ArrowRight size={16} /></button>
-          <button className="portal-secondary-action portal-skip-email" type="button" onClick={() => { setForm((current) => ({ ...current, email: "" })); setStep("details"); setError(""); }}>Continue without email</button>
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Sending code..." : "Send code to my email"} <ArrowRight size={16} /></button>
           <p className="portal-form-switch">Already registered? <button type="button" onClick={() => onModeChange("sign-in")}>Sign in</button></p>
         </form>
       )}
 
-      {step === "otp" && (
-        <form className="portal-form" onSubmit={confirmOtp} noValidate>
-          <label>Verification code
-            <input type="text" autoComplete="one-time-code" inputMode="numeric" maxLength={6} autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" style={{ letterSpacing: "0.3em", fontSize: "20px", textAlign: "center" }} />
+      {step === "email-otp" && (
+        <form className="portal-form" onSubmit={confirmEmailOtp} noValidate>
+          <label>Email verification code
+            <input type="text" autoComplete="one-time-code" inputMode="numeric" maxLength={6} autoFocus value={emailOtp} onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" style={{ letterSpacing: "0.3em", fontSize: "20px", textAlign: "center" }} />
             <small>Code sent to <strong>{emailInput}</strong>. Valid for 15 minutes.</small>
           </label>
-          {devCode && <div className="portal-form-info" role="note">Dev mode — no SMTP configured. Code: <strong>{devCode}</strong></div>}
           {error && <div className="portal-form-error" role="alert">{error}</div>}
-          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Verifying..." : "Confirm code"} <ArrowRight size={16} /></button>
-          <p className="portal-form-switch"><button type="button" onClick={() => { setStep("email"); setOtp(""); setError(""); }}>Use a different email</button></p>
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Verifying..." : "Confirm email code"} <ArrowRight size={16} /></button>
+          <p className="portal-form-switch"><button type="button" onClick={() => { setStep("email"); setEmailOtp(""); setError(""); }}>Use a different email</button></p>
+        </form>
+      )}
+
+      {step === "phone" && (
+        <form className="portal-form" onSubmit={sendPhoneOtp} noValidate>
+          <div className="portal-verified-email"><CheckCircle2 size={14} /> Email verified: <strong>{form.email}</strong></div>
+          <label>Phone number
+            <input type="tel" autoComplete="tel" inputMode="tel" autoFocus value={phoneInput} onChange={(e) => setPhoneInput(e.target.value)} placeholder="+234 803 555 0123" />
+            <small>A 6-digit code will be sent by SMS. Must be an active Nigerian number.</small>
+          </label>
+          {error && <div className="portal-form-error" role="alert">{error}</div>}
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Sending SMS..." : "Send code to my phone"} <ArrowRight size={16} /></button>
+        </form>
+      )}
+
+      {step === "phone-otp" && (
+        <form className="portal-form" onSubmit={confirmPhoneOtp} noValidate>
+          <label>Phone verification code
+            <input type="text" autoComplete="one-time-code" inputMode="numeric" maxLength={6} autoFocus value={phoneOtp} onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" style={{ letterSpacing: "0.3em", fontSize: "20px", textAlign: "center" }} />
+            <small>SMS sent to <strong>{form.phone}</strong>. Valid for 15 minutes.</small>
+          </label>
+          {error && <div className="portal-form-error" role="alert">{error}</div>}
+          <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Verifying..." : "Confirm phone code"} <ArrowRight size={16} /></button>
+          <p className="portal-form-switch"><button type="button" onClick={() => { setStep("phone"); setPhoneOtp(""); setError(""); }}>Use a different number</button></p>
         </form>
       )}
 
       {step === "details" && (
         <form className="portal-form portal-registration-form" onSubmit={submitRegistration} noValidate>
-          {form.email && <div className="portal-verified-email"><CheckCircle2 size={14} /> Email verified: <strong>{form.email}</strong></div>}
+          <div className="portal-verified-email"><CheckCircle2 size={14} /> Email verified: <strong>{form.email}</strong></div>
+          <div className="portal-verified-email"><CheckCircle2 size={14} /> Phone verified: <strong>{form.phone}</strong></div>
           <label>Full name<input autoComplete="name" value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Your full name" /></label>
-          <label>Phone number
-            <input autoComplete="tel" inputMode="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="+234 803 555 0123" />
-            <small>Must be an active Nigerian number (+234 or 0XXXXXXXXXX).</small>
-          </label>
           <div className="portal-form-row">
             <label>Community<input value={form.community} onChange={(e) => update("community", e.target.value)} placeholder="Your community" /></label>
             <label>Farm location<input value={form.farmLocation} onChange={(e) => update("farmLocation", e.target.value)} placeholder="Village or ward" /></label>
