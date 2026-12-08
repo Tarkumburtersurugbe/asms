@@ -3,8 +3,8 @@ services:
     name: asms-api-tarkumburtersurugbe
     runtime: node
     plan: starter
-    buildCommand: npm ci && npm run build
-    startCommand: npm start
+    buildCommand: bun install --frozen-lockfile && bun run build
+    startCommand: bun run start
     healthCheckPath: /api/health
     disk:
       name: asms-data
