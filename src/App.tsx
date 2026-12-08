@@ -128,21 +128,29 @@ function App() {
     setLoading(true);
     setLoadError("");
     try {
+      // Verify session is still live before firing all requests
+      const sessionCheck = await apiRequest<{ user: AuthUser | null }>("/api/auth/session").catch(() => null);
+      if (!sessionCheck?.user) {
+        setAuthUser(null);
+        setData(emptyData);
+        setLoading(false);
+        return;
+      }
       const isAdmin = role === "admin";
       const [fR, aR, pR, sR, bR, dR, buR, coR, nR, upR, bcR, stR, auR] = await Promise.allSettled([
-        apiRequest<{ farmers: Farmer[] }>("/api/admin/farmers"),
-        apiRequest<{ applications: Application[] }>("/api/admin/applications"),
-        apiRequest<{ programmes: Programme[] }>("/api/admin/programmes"),
-        apiRequest<DashboardSummary>("/api/admin/summary"),
-        apiRequest<{ beneficiaries: Beneficiary[] }>("/api/admin/beneficiaries"),
-        apiRequest<{ batches: DistributionBatch[] }>("/api/admin/distribution-batches"),
-        apiRequest<{ budgets: Budget[] }>("/api/admin/budgets"),
-        apiRequest<{ complaints: Complaint[] }>("/api/admin/complaints"),
-        apiRequest<{ notifications: Notification[] }>("/api/admin/notifications"),
-        apiRequest<{ uploads: UploadItem[] }>("/api/admin/uploads"),
-        apiRequest<BlockchainOverview>("/api/admin/blockchain"),
-        isAdmin ? apiRequest<{ staff: StaffAccount[] }>("/api/admin/staff") : Promise.resolve({ staff: [] }),
-        isAdmin ? apiRequest<{ entries: AuditEntry[] }>("/api/admin/audit") : Promise.resolve({ entries: [] }),
+        apiRequest<{ farmers: Farmer[] }>("/api/admin/farmers").catch(() => ({ farmers: [] })),
+        apiRequest<{ applications: Application[] }>("/api/admin/applications").catch(() => ({ applications: [] })),
+        apiRequest<{ programmes: Programme[] }>("/api/admin/programmes").catch(() => ({ programmes: [] })),
+        apiRequest<DashboardSummary>("/api/admin/summary").catch(() => null),
+        apiRequest<{ beneficiaries: Beneficiary[] }>("/api/admin/beneficiaries").catch(() => ({ beneficiaries: [] })),
+        apiRequest<{ batches: DistributionBatch[] }>("/api/admin/distribution-batches").catch(() => ({ batches: [] })),
+        apiRequest<{ budgets: Budget[] }>("/api/admin/budgets").catch(() => ({ budgets: [] })),
+        apiRequest<{ complaints: Complaint[] }>("/api/admin/complaints").catch(() => ({ complaints: [] })),
+        apiRequest<{ notifications: Notification[] }>("/api/admin/notifications").catch(() => ({ notifications: [] })),
+        apiRequest<{ uploads: UploadItem[] }>("/api/admin/uploads").catch(() => ({ uploads: [] })),
+        apiRequest<BlockchainOverview>("/api/admin/blockchain").catch(() => null),
+        isAdmin ? apiRequest<{ staff: StaffAccount[] }>("/api/admin/staff").catch(() => ({ staff: [] })) : Promise.resolve({ staff: [] }),
+        isAdmin ? apiRequest<{ entries: AuditEntry[] }>("/api/admin/audit").catch(() => ({ entries: [] })) : Promise.resolve({ entries: [] }),
       ]);
       const v = <T,>(r: PromiseSettledResult<T>, fb: T): T => r.status === "fulfilled" ? r.value : fb;
       const coreResults = [fR, aR, pR, sR];
@@ -180,10 +188,11 @@ function App() {
 
   useEffect(() => { void refreshAuth(); }, []);
   useEffect(() => {
-    if (authUser && workspace === "admin" && ["admin", "staff"].includes(authUser.role)) {
+    // Don't fire until auth check has resolved — avoids 401 on page load
+    if (!authLoading && authUser && workspace === "admin" && ["admin", "staff"].includes(authUser.role)) {
       void loadAllData(authUser.role);
     }
-  }, [authUser?.id, authUser?.role, workspace, loadAllData]);
+  }, [authLoading, authUser?.id, authUser?.role, workspace, loadAllData]);
 
   useEffect(() => {
     const h = () => setWorkspace(window.location.pathname === "/farmer" ? "farmer" : "admin");

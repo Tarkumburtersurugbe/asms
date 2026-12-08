@@ -851,3 +851,4 @@ ALTER TABLE "blockchain_anchors" ADD CONSTRAINT "blockchain_anchors_applicationD
 -- AddForeignKey
 ALTER TABLE "blockchain_anchors" ADD CONSTRAINT "blockchain_anchors_distributionBatchId_fkey" FOREIGN KEY ("distributionBatchId") REFERENCES "distribution_batches"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
+Failed to load resource: the server responded with a status of 500 (Internal Server Error)
