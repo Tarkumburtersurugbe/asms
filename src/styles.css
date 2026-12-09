@@ -639,6 +639,28 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   background: #eaf3e9;
 }
 .auth-icon.denied { color: #a05245; background: #f8ece8; }
+.auth-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 18px;
+  border: 1px solid #e3e9e1;
+  border-radius: 9px;
+  background: #f7f9f6;
+}
+.auth-mode-button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  color: #647168;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+}
+.auth-mode-button.active { color: #1d5b3b; background: #fff; box-shadow: 0 1px 3px #1a38221a; }
+.auth-mode-button:disabled { color: #a6afa8; cursor: not-allowed; }
+.auth-mode-notice { margin: 0 0 16px !important; color: #778276 !important; font-size: 10px !important; }
 .auth-eyebrow { color: #738378; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
 .auth-card h1 { margin-top: 8px; color: #1e3327; font: 700 26px/1.2 Manrope, sans-serif; letter-spacing: -.035em; }
 .auth-card > p { margin-top: 8px; color: #7e8b81; font-size: 12px; line-height: 1.65; }

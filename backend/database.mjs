@@ -5,15 +5,29 @@ import { createHash, randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 
 const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
-const defaultDbPath = isVercel ? "/tmp/asms-data/asms.sqlite" : "server/data/asms.sqlite";
+const isProduction = process.env.NODE_ENV === "production";
+const defaultDbPath = isVercel
+  ? "/tmp/asms-data/asms.sqlite"
+  : isProduction
+    ? "/var/data/asms.sqlite"
+    : "server/data/asms.sqlite";
+if (isProduction && !isVercel && !process.env.ASMS_DB_PATH) {
+  throw new Error("ASMS_DB_PATH must point to the persistent production database.");
+}
 const databasePath = path.resolve(process.env.ASMS_DB_PATH || defaultDbPath);
+if (isProduction && !isVercel && !fs.existsSync(path.dirname(databasePath))) {
+  throw new Error(`The production database directory does not exist: ${path.dirname(databasePath)}.`);
+}
 export const uploadDirectory = path.resolve(path.dirname(databasePath), "uploads");
-fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
+if (!isProduction || isVercel) {
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
+}
 fs.mkdirSync(uploadDirectory, { recursive: true, mode: 0o700 });
 export const db = new Database(databasePath);
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 db.pragma("busy_timeout = 5000");
+db.pragma("synchronous = FULL");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (

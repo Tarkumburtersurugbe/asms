@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://asms-api-tarkumburtersurugbe.onrender.com/api/:path*"
+      "destination": "https://asms-paj2.onrender.com/api/:path*"
     },
     {
       "source": "/:path*",

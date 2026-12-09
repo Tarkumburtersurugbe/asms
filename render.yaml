@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: asms-api-tarkumburtersurugbe
+    name: asms-paj2
     runtime: node
     plan: starter
     buildCommand: bun install --frozen-lockfile && bun run build

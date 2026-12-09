@@ -2,9 +2,8 @@ import nodemailer from "nodemailer";
 import { resolveMx } from "node:dns/promises";
 
 // ── SMTP configuration ───────────────────────────────────────────────────────
-// Required env vars: SMTP_HOST, SMTP_USER, SMTP_PASS (optional: SMTP_PORT,
-// SMTP_SECURE, SMTP_FROM). Without them, registration CANNOT complete —
-// codes are never exposed to the client.
+// Production requires SMTP_HOST, SMTP_USER, and SMTP_PASS. Development can
+// simulate verification email delivery and return the code to the local UI.
 const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
 const transporter = smtpConfigured
@@ -72,8 +71,11 @@ export async function sendVerificationEmail(toEmail, code, purpose = "registrati
     </div>`;
 
   if (!smtpConfigured) {
-    // No code leak — registration is blocked until SMTP is configured.
-    throw Object.assign(new Error("Email service is not configured. Contact the administrator."), { status: 503 });
+    if (process.env.NODE_ENV === "production") {
+      throw Object.assign(new Error("Email service is not configured. Contact the administrator."), { status: 503 });
+    }
+    console.info(`[ASMS EMAIL SIMULATED] Verification code for ${toEmail} (${purpose}): ${code}`);
+    return { delivered: false, devMode: true };
   }
 
   await transporter.sendMail({

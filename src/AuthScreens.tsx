@@ -17,8 +17,10 @@ export function StaffSignIn({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [authMode, setAuthMode] = useState<"register" | "login">(needsAdminSetup ? "register" : "login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const isRegistration = authMode === "register" && needsAdminSetup;
 
   const submitSignIn = async (event: FormEvent) => {
     event.preventDefault();
@@ -82,16 +84,40 @@ export function StaffSignIn({
       </header>
       <main className="auth-card">
         <div className="auth-icon"><ShieldCheck size={20} /></div>
-        <span className="auth-eyebrow">{needsAdminSetup ? "FIRST-RUN SETUP" : "AUTHORIZED STAFF ONLY"}</span>
-        <h1>{needsAdminSetup ? "Create administrator account" : "Staff sign in"}</h1>
+        <div className="auth-mode-switch" aria-label="Admin account options">
+          <button
+            className={`auth-mode-button${authMode === "register" ? " active" : ""}`}
+            type="button"
+            aria-pressed={authMode === "register"}
+            disabled={!needsAdminSetup}
+            onClick={() => { setAuthMode("register"); setError(""); }}
+          >
+            Register
+          </button>
+          <button
+            className={`auth-mode-button${authMode === "login" ? " active" : ""}`}
+            type="button"
+            aria-pressed={authMode === "login"}
+            onClick={() => { setAuthMode("login"); setError(""); }}
+          >
+            Login
+          </button>
+        </div>
+        {!needsAdminSetup && (
+          <p className="auth-mode-notice" role="status">
+            Initial administrator registration is closed. Contact an administrator for account access.
+          </p>
+        )}
+        <span className="auth-eyebrow">{isRegistration ? "FIRST-RUN SETUP" : "AUTHORIZED STAFF ONLY"}</span>
+        <h1>{isRegistration ? "Create administrator account" : "Staff sign in"}</h1>
         <p>
-          {needsAdminSetup
+          {isRegistration
             ? "No administrator account exists yet. Create the primary Ushongo LGA Administrator account to begin."
             : "Sign in with your administrator-provisioned credentials to access the ASMS administration workspace."}
         </p>
         {notice && <div className="auth-error" role="alert" style={{ marginTop: 14 }}>{notice} You can still sign in below.</div>}
 
-        {needsAdminSetup ? (
+        {isRegistration ? (
           <form className="auth-form" onSubmit={submitInitialAdmin}>
             <label>
               Administrator email
@@ -122,7 +148,7 @@ export function StaffSignIn({
 
         <p className="auth-footnote">
           <KeyRound size={14} />{" "}
-          {needsAdminSetup
+          {isRegistration
             ? "This initial setup locks automatically once the first administrator account is created."
             : "Staff accounts must be provisioned by the LGA system administrator."}
         </p>

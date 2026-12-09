@@ -394,10 +394,16 @@ async function startSession(user, res, req) {
 }
 
 async function authenticateFarmer(identifier, password) {
+  const phoneNormalized = normalizePhone(identifier);
   const user = db.prepare(`
     SELECT * FROM users
-    WHERE role = 'farmer' AND (farmer_id = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)
-  `).get(identifier.trim(), identifier.trim().toLowerCase());
+    WHERE role = 'farmer'
+      AND (
+        farmer_id = ? COLLATE NOCASE
+        OR email = ? COLLATE NOCASE
+        OR phone_normalized = ?
+      )
+  `).get(identifier.trim(), identifier.trim().toLowerCase(), phoneNormalized);
   const valid = user
     ? await verifyPassword(password, user.password_salt, user.password_hash)
     : await verifyPassword(password, "00112233445566778899aabbccddeeff", "00".repeat(64));
@@ -412,7 +418,19 @@ function nextApplicationReference() {
   return `APP-${new Date().getFullYear()}-${String(nextNumber).padStart(4, "0")}`;
 }
 
-app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+app.get("/api/health", (_req, res) => {
+  const integrity = db.prepare("PRAGMA quick_check").pluck().get();
+  const accountCount = db.prepare("SELECT COUNT(*) FROM users").pluck().get();
+  const farmerCount = db.prepare("SELECT COUNT(*) FROM farmers").pluck().get();
+  res.json({
+    status: integrity === "ok" ? "ok" : "database-error",
+    database: {
+      integrity,
+      accounts: accountCount,
+      farmers: farmerCount,
+    },
+  });
+});
 
 app.get("/api/auth/session", (req, res) => {
   const needsAdminSetup = !db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get();
@@ -581,8 +599,7 @@ app.post("/api/verify/email/send", async (req, res, next) => {
       return res.status(400).json({ error: "Enter a valid email address." });
     }
 
-    // Email service must be configured — no fake-email bypass
-    if (!isMailerConfigured()) {
+    if (process.env.NODE_ENV === "production" && !isMailerConfigured()) {
       return res.status(503).json({ error: "Email verification is temporarily unavailable. The administrator has not configured the email service yet. Please try again later." });
     }
 
@@ -610,10 +627,14 @@ app.post("/api/verify/email/send", async (req, res, next) => {
     db.prepare("INSERT INTO email_verifications (id, email, code_hash, purpose, expires_at) VALUES (?, ?, ?, 'registration', ?)")
       .run(id, email, codeHash, expiresAt);
 
-    // Actually deliver the code to the email — this is what proves it's real
-    await sendVerificationEmail(email, code, "registration");
+    const delivery = await sendVerificationEmail(email, code, "registration");
 
-    res.json({ ok: true, verificationId: id });
+    res.json({
+      ok: true,
+      verificationId: id,
+      devMode: delivery.devMode ?? false,
+      ...(delivery.devMode ? { devCode: code } : {}),
+    });
   } catch (error) {
     next(error);
   }
@@ -721,12 +742,11 @@ app.post("/api/farmers/register", async (req, res, next) => {
   try {
     if (!enforceLimit(req, res, "register", 5, 60 * 60 * 1000)) return;
 
-    // Email verification is MANDATORY
-    const { emailVerificationId, phoneVerificationId } = req.body ?? {};
-    if (!emailVerificationId) {
+    const verificationId = req.body?.verificationId ?? req.body?.emailVerificationId;
+    if (!verificationId) {
       return res.status(400).json({ error: "Email verification is required. Verify your email first." });
     }
-    const emailVer = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(emailVerificationId);
+    const emailVer = db.prepare("SELECT * FROM email_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(verificationId);
     if (!emailVer || emailVer.expires_at <= Date.now()) {
       return res.status(400).json({ error: "Email verification expired. Request a new code." });
     }
@@ -735,24 +755,9 @@ app.post("/api/farmers/register", async (req, res, next) => {
       return res.status(400).json({ error: "The email address does not match the verified email. Start over." });
     }
 
-    // Phone verification is MANDATORY
-    if (!phoneVerificationId) {
-      return res.status(400).json({ error: "Phone verification is required. Verify your phone number first." });
-    }
-    const phoneVer = db.prepare("SELECT * FROM phone_verifications WHERE id = ? AND purpose = 'registration' AND verified = 1").get(phoneVerificationId);
-    if (!phoneVer || phoneVer.expires_at <= Date.now()) {
-      return res.status(400).json({ error: "Phone verification expired. Request a new code." });
-    }
-    const submittedPhone = toNigerianE164(req.body?.phone);
-    if (!submittedPhone || submittedPhone !== phoneVer.phone) {
-      return res.status(400).json({ error: "The phone number does not match the verified number. Start over." });
-    }
-
     const { user, farmer } = await createFarmerAccount(req.body);
 
-    // Consume both verification tokens
-    db.prepare("DELETE FROM email_verifications WHERE id = ?").run(emailVerificationId);
-    db.prepare("DELETE FROM phone_verifications WHERE id = ?").run(phoneVerificationId);
+    db.prepare("DELETE FROM email_verifications WHERE id = ?").run(verificationId);
 
     await startSession(user, res, req);
     pushFarmerNotification(farmer.id, "info", "Welcome to ASMS", `Your Farmer ID is ${farmer.id}. Complete your farm profile and wait for officer verification before applying.`);
