@@ -19,7 +19,7 @@ export class AuthService {
   async validateUser(email: string, password: string): Promise<User | null> {
     const user = await this.prisma.user.findUnique({ where: { email: email.toLowerCase() } });
     if (!user) {
-      await argon2.verify('$argon2id$v=19$m=65536,t=3,p=4$placeholder', 'dummy');
+      await argon2.verify('$argon2id$v=19$m=65536,t=3,p=4$placeholder', 'dummy'); // timing safe
       return null;
     }
     const valid = await argon2.verify(user.passwordHash, password);

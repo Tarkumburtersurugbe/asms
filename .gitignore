@@ -5,3 +5,8 @@ dist/
 .env.*
 !.env.example
 server/data/
+.aistudio/
+public/assets/aistudio/
+blockchain/artifacts/
+blockchain/cache/
+blockchain/typechain-types/

@@ -3,9 +3,18 @@ import * as argon2 from 'argon2';
 
 const prisma = new PrismaClient();
 
+function requiredSeedPassword(variable: string): string {
+  const password = process.env[variable];
+  if (!password || password.length < 12 || password.length > 128) {
+    throw new Error(`${variable} must be set to a password between 12 and 128 characters.`);
+  }
+  return password;
+}
+
 async function main() {
   console.log('🌱 Seeding ASMS database...');
 
+  // ── States ────────────────────────────────────────────────────────────────
   const benueState = await prisma.state.upsert({
     where: { code: 'BN' },
     update: {},
@@ -26,6 +35,7 @@ async function main() {
 
   console.log(`  ✔ States: Benue, Niger, Plateau`);
 
+  // ── LGAs ─────────────────────────────────────────────────────────────────
   const makurdiLga = await prisma.lga.upsert({
     where: { stateId_code: { stateId: benueState.id, code: 'BN-MKD' } },
     update: {},
@@ -46,6 +56,7 @@ async function main() {
 
   console.log(`  ✔ LGAs: Makurdi, Ushongo, Gboko`);
 
+  // ── Communities ───────────────────────────────────────────────────────────
   await prisma.community.upsert({
     where: { lgaId_name: { lgaId: makurdiLga.id, name: 'North Bank' } },
     update: {},
@@ -60,7 +71,8 @@ async function main() {
 
   console.log(`  ✔ Communities seeded`);
 
-  const superHash = await argon2.hash('Benue-Admin-2026!x');
+  // ── Super Admin ───────────────────────────────────────────────────────────
+  const superHash = await argon2.hash(requiredSeedPassword('ASMS_SEED_SUPER_ADMIN_PASSWORD'));
   await prisma.user.upsert({
     where: { email: 'admin@asms.gov.ng' },
     update: {},
@@ -75,7 +87,8 @@ async function main() {
     },
   });
 
-  const stateHash = await argon2.hash('StateAdmin-2026!');
+  // ── State Admin ───────────────────────────────────────────────────────────
+  const stateHash = await argon2.hash(requiredSeedPassword('ASMS_SEED_STATE_ADMIN_PASSWORD'));
   await prisma.user.upsert({
     where: { email: 'stateadmin.benue@asms.gov.ng' },
     update: {},
@@ -91,7 +104,8 @@ async function main() {
     },
   });
 
-  const officerHash = await argon2.hash('Officer-2026!');
+  // ── LGA Officer ───────────────────────────────────────────────────────────
+  const officerHash = await argon2.hash(requiredSeedPassword('ASMS_SEED_LGA_ADMIN_PASSWORD'));
   await prisma.user.upsert({
     where: { email: 'officer.ushongo@asms.gov.ng' },
     update: {},
@@ -109,9 +123,9 @@ async function main() {
   });
 
   console.log(`  ✔ Users seeded:`);
-  console.log(`     admin@asms.gov.ng              (SUPER_ADMIN)  pw: Benue-Admin-2026!x`);
-  console.log(`     stateadmin.benue@asms.gov.ng   (STATE_ADMIN)  pw: StateAdmin-2026!`);
-  console.log(`     officer.ushongo@asms.gov.ng    (LGA_ADMIN)    pw: Officer-2026!`);
+  console.log(`     admin@asms.gov.ng              (SUPER_ADMIN)`);
+  console.log(`     stateadmin.benue@asms.gov.ng   (STATE_ADMIN)`);
+  console.log(`     officer.ushongo@asms.gov.ng    (LGA_ADMIN)`);
   console.log('\n✅ Seeding complete!');
 }
 

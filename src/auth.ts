@@ -13,21 +13,51 @@ export type AuthUser = {
 
 export async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const response = await fetch(url, { ...init, headers, credentials: "same-origin" });
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new Error(`ASMS returned an unreadable response (${response.status}).`);
+  const method = (init.method || "GET").toUpperCase();
+  const isSafeRead = method === "GET" || method === "HEAD";
+
+  let lastError: Error | null = null;
+  const maxAttempts = isSafeRead ? 3 : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const response = await fetch(url, { ...init, headers, credentials: "same-origin" });
+    const rawText = await response.text();
+    const trimmed = rawText.trim();
+
+    if (!trimmed) {
+      if (response.ok) return {} as T;
+      throw new Error(`ASMS request failed (${response.status}).`);
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(trimmed);
+    } catch {
+      const isHtml = /^<!doctype/i.test(trimmed) || /^<html/i.test(trimmed);
+      lastError = new Error(
+        isHtml
+          ? "The server is restarting or your session needs a reload. Please refresh the page and try again."
+          : `ASMS returned an unexpected response (${response.status}).`,
+      );
+      if (isSafeRead && attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 450 * (attempt + 1)));
+        continue;
+      }
+      throw lastError;
+    }
+
+    if (!response.ok) {
+      const message = typeof payload === "object" && payload !== null && "error" in payload && typeof payload.error === "string"
+        ? payload.error
+        : `ASMS request failed (${response.status}).`;
+      throw new Error(message);
+    }
+    return payload as T;
   }
-  if (!response.ok) {
-    const message = typeof payload === "object" && payload !== null && "error" in payload && typeof payload.error === "string"
-      ? payload.error
-      : `ASMS request failed (${response.status}).`;
-    throw new Error(message);
-  }
-  return payload as T;
+
+  throw lastError || new Error("ASMS request could not be completed.");
 }
 
 export function isAuthUser(value: unknown): value is AuthUser {

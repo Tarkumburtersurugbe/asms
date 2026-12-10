@@ -2,14 +2,17 @@ import { useState, type FormEvent } from "react";
 import { ArrowRight, KeyRound, ShieldCheck, Sprout } from "lucide-react";
 import type { AuthUser } from "./auth";
 import { apiRequest, isAuthUser } from "./auth";
+import { PasswordInput } from "./PasswordInput";
 
 export function StaffSignIn({
   onSignedIn,
+  onOpenPublicSite,
   needsAdminSetup = false,
   onAdminSetupComplete,
   notice,
 }: {
   onSignedIn: (user: AuthUser) => void;
+  onOpenPublicSite?: () => void;
   needsAdminSetup?: boolean;
   onAdminSetupComplete?: () => void;
   notice?: string;
@@ -17,13 +20,12 @@ export function StaffSignIn({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [authMode, setAuthMode] = useState<"register" | "login">(needsAdminSetup ? "register" : "login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const isRegistration = authMode === "register" && needsAdminSetup;
 
   const submitSignIn = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setError("");
     setBusy(true);
     try {
@@ -44,6 +46,7 @@ export function StaffSignIn({
 
   const submitInitialAdmin = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setError("");
     if (password.length < 12 || password.length > 128) {
       setError("Administrator password must be between 12 and 128 characters.");
@@ -81,43 +84,26 @@ export function StaffSignIn({
             <small>ADMINISTRATION PORTAL</small>
           </span>
         </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          {onOpenPublicSite && (
+            <button type="button" className="portal-text-button" onClick={onOpenPublicSite}>
+              Public Gateway
+            </button>
+          )}
+        </div>
       </header>
       <main className="auth-card">
         <div className="auth-icon"><ShieldCheck size={20} /></div>
-        <div className="auth-mode-switch" aria-label="Admin account options">
-          <button
-            className={`auth-mode-button${authMode === "register" ? " active" : ""}`}
-            type="button"
-            aria-pressed={authMode === "register"}
-            disabled={!needsAdminSetup}
-            onClick={() => { setAuthMode("register"); setError(""); }}
-          >
-            Register
-          </button>
-          <button
-            className={`auth-mode-button${authMode === "login" ? " active" : ""}`}
-            type="button"
-            aria-pressed={authMode === "login"}
-            onClick={() => { setAuthMode("login"); setError(""); }}
-          >
-            Login
-          </button>
-        </div>
-        {!needsAdminSetup && (
-          <p className="auth-mode-notice" role="status">
-            Initial administrator registration is closed. Contact an administrator for account access.
-          </p>
-        )}
-        <span className="auth-eyebrow">{isRegistration ? "FIRST-RUN SETUP" : "AUTHORIZED STAFF ONLY"}</span>
-        <h1>{isRegistration ? "Create administrator account" : "Staff sign in"}</h1>
+        <span className="auth-eyebrow">{needsAdminSetup ? "FIRST-RUN SETUP" : "AUTHORIZED STAFF ONLY"}</span>
+        <h1>{needsAdminSetup ? "Create administrator account" : "Staff sign in"}</h1>
         <p>
-          {isRegistration
+          {needsAdminSetup
             ? "No administrator account exists yet. Create the primary Ushongo LGA Administrator account to begin."
             : "Sign in with your administrator-provisioned credentials to access the ASMS administration workspace."}
         </p>
         {notice && <div className="auth-error" role="alert" style={{ marginTop: 14 }}>{notice} You can still sign in below.</div>}
 
-        {isRegistration ? (
+        {needsAdminSetup ? (
           <form className="auth-form" onSubmit={submitInitialAdmin}>
             <label>
               Administrator email
@@ -125,12 +111,12 @@ export function StaffSignIn({
             </label>
             <label>
               Password
-              <input type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="12 to 128 characters" />
+              <PasswordInput autoComplete="new-password" minLength={12} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="12 to 128 characters" />
               <small>Use 12 to 128 characters. Keep these credentials private.</small>
             </label>
             <label>
               Confirm password
-              <input type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Re-enter password" />
+              <PasswordInput autoComplete="new-password" minLength={12} maxLength={128} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Re-enter password" />
             </label>
             {error && <div className="auth-error" role="alert">{error}</div>}
             <button className="auth-submit" type="submit" disabled={busy}>
@@ -140,7 +126,7 @@ export function StaffSignIn({
         ) : (
           <form className="auth-form" onSubmit={submitSignIn}>
             <label>Email address<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@ushongo.gov.ng" /></label>
-            <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" /></label>
+            <label>Password<PasswordInput autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" /></label>
             {error && <div className="auth-error" role="alert">{error}</div>}
             <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Signing in..." : "Sign in"} <ArrowRight size={16} /></button>
           </form>
@@ -148,7 +134,7 @@ export function StaffSignIn({
 
         <p className="auth-footnote">
           <KeyRound size={14} />{" "}
-          {isRegistration
+          {needsAdminSetup
             ? "This initial setup locks automatically once the first administrator account is created."
             : "Staff accounts must be provisioned by the LGA system administrator."}
         </p>
@@ -167,6 +153,7 @@ export function ChangePasswordScreen({ user, onChanged }: { user: AuthUser; onCh
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setError("");
     setBusy(true);
     try {
@@ -195,8 +182,8 @@ export function ChangePasswordScreen({ user, onChanged }: { user: AuthUser; onCh
         <h1>Choose a new password</h1>
         <p>Your administrator provided a temporary password. Replace it before continuing.</p>
         <form className="auth-form" onSubmit={submit}>
-          <label>Temporary password<input type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
-          <label>New password<input type="password" autoComplete="new-password" minLength={isFarmer ? 6 : 12} maxLength={isFarmer ? 8 : 128} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><small>Use {isFarmer ? "6 to 8" : "12 to 128"} characters.</small></label>
+          <label>Temporary password<PasswordInput autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
+          <label>New password<PasswordInput autoComplete="new-password" minLength={isFarmer ? 6 : 12} maxLength={isFarmer ? 8 : 128} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><small>Use {isFarmer ? "6 to 8" : "12 to 128"} characters.</small></label>
           {error && <div className="auth-error" role="alert">{error}</div>}
           <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Updating..." : "Update password"} <ArrowRight size={16} /></button>
         </form>
@@ -233,12 +220,16 @@ export function RoleDenied({
       </header>
       <main className="auth-card">
         <div className="auth-icon denied"><ShieldCheck size={20} /></div>
-        <span className="auth-eyebrow">ACCESS NOT PERMITTED</span>
-        <h1>Wrong portal</h1>
-        <p>Your account does not belong to this workspace. Sign out and use the correct portal.</p>
+        <span className="auth-eyebrow">SEPARATE PORTAL</span>
+        <h1>Access not permitted</h1>
+        <p>Your signed-in account belongs to a different portal and cannot access this workspace.</p>
         {error && <div className="auth-error" role="alert" style={{ marginTop: 14 }}>{error}</div>}
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 18 }}>
-          <button className="auth-submit" onClick={signOut} disabled={busy}>
+          <button
+            className="auth-submit"
+            onClick={signOut}
+            disabled={busy}
+          >
             {busy ? "Signing out..." : "Sign out"} <ArrowRight size={16} />
           </button>
         </div>

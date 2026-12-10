@@ -1,33 +1,50 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowRight, ArrowUpRight, Bell, BookOpen,
+  AlertTriangle, ArrowRight, ArrowUpRight, Bell, BookOpen, Building2,
   CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, DollarSign,
-  Download, Ellipsis, Eye, EyeOff, FileText, FileUp, LayoutDashboard, Link2, LogOut, Menu,
-  MessageSquareWarning, Plus, RefreshCw, Search, Settings, ShieldCheck,
-  Sprout, Tractor, Trash2, UserCog, Users, X,
+  Download, Ellipsis, Eye, EyeOff, FileText, FileUp, LayoutDashboard, Link2, LogOut, MapPin, Menu,
+  MessageSquareWarning, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
+  Sprout, Tractor, Trash2, Upload, UserCog, Users, X,
 } from "lucide-react";
 import FarmerPortal from "./FarmerPortal";
+import PublicGateway from "./PublicGateway";
+import { FarmMapPanel } from "./FarmMapPanel";
+import { AnalyticsPanel, EnhancedReportsPanel, FarmerImportModal } from "./AnalyticsAndExports";
+import {
+  AllocationsPanel,
+  ChannelNotificationManagement,
+  CooperativesAndOfficersPanel,
+  DuplicateQueuePanel,
+  FarmerDetailModal,
+  InventoryAndSuppliersPanel,
+  MarketplaceModerationPanel,
+} from "./AdminExtensions";
 import { apiRequest, type AuthUser, isAuthUser } from "./auth";
 import { AuthLoading, ChangePasswordScreen, RoleDenied, StaffSignIn } from "./AuthScreens";
+import { PasswordInput } from "./PasswordInput";
 import { downloadCsv } from "./localState";
 import {
   sectionDescriptions,
   type Application, type AuditEntry, type Beneficiary, type BlockchainAnchor,
   type BlockchainOverview, type BlockchainVerificationCheck, type Budget,
-  type Complaint, type DashboardSummary, type DistributionBatch, type Farmer,
-  type Notification, type Programme, type Section, type StaffAccount, type StaffDraft,
-  type UploadCategory, type UploadItem,
+  type Complaint, type Cooperative, type DashboardSummary, type DistributionBatch, type Farmer,
+  type Notification, type Programme, type RegistrationSource, type Section, type StaffAccount, type StaffDraft,
+  type UploadCategory, type UploadItem, type WardMeta,
 } from "./data";
 
 const navigation: { label: Section; icon: typeof LayoutDashboard }[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Farmers", icon: Users },
+  { label: "Farms & Map", icon: MapPin },
+  { label: "Cooperatives & Officers", icon: Building2 },
   { label: "Staff", icon: UserCog },
   { label: "Programmes", icon: Sprout },
   { label: "Applications", icon: ClipboardCheck },
   { label: "Beneficiaries", icon: ShieldCheck },
+  { label: "Inventory & Suppliers", icon: Package },
   { label: "Distribution", icon: Tractor },
   { label: "Budgets", icon: DollarSign },
+  { label: "Marketplace", icon: ShoppingBag },
   { label: "Uploads & Notices", icon: FileUp },
   { label: "Complaints", icon: MessageSquareWarning },
   { label: "Notifications", icon: Bell },
@@ -83,11 +100,26 @@ type UploadDraft = {
 
 type CreatePayload = Farmer | Application | Programme | DistributionBatch | StaffDraft | BudgetDraft | ComplaintDraft | UploadDraft;
 
+function resolveWorkspaceFromPath(pathname: string): "public" | "admin" | "farmer" {
+  if (pathname === "/farmer") return "farmer";
+  if (pathname === "/login" || pathname === "/admin") return "admin";
+  return "public";
+}
+
+function resolvePublicSubPage(pathname: string): "home" | "about" | "transparency" | "marketplace" {
+  if (pathname === "/about") return "about";
+  if (pathname === "/transparency") return "transparency";
+  if (pathname === "/marketplace") return "marketplace";
+  return "home";
+}
+
 function App() {
-  const [workspace, setWorkspace] = useState<"admin" | "farmer">(() =>
-    window.location.pathname === "/farmer" ? "farmer" : "admin");
+  const [workspace, setWorkspace] = useState<"public" | "admin" | "farmer">(() =>
+    resolveWorkspaceFromPath(window.location.pathname));
   const [section, setSection] = useState<Section>("Overview");
   const [data, setData] = useState<AppData>(emptyData);
+  const [wards, setWards] = useState<WardMeta[]>([]);
+  const [cooperatives, setCooperatives] = useState<Cooperative[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
@@ -128,29 +160,21 @@ function App() {
     setLoading(true);
     setLoadError("");
     try {
-      // Verify session is still live before firing all requests
-      const sessionCheck = await apiRequest<{ user: AuthUser | null }>("/api/auth/session").catch(() => null);
-      if (!sessionCheck?.user) {
-        setAuthUser(null);
-        setData(emptyData);
-        setLoading(false);
-        return;
-      }
       const isAdmin = role === "admin";
       const [fR, aR, pR, sR, bR, dR, buR, coR, nR, upR, bcR, stR, auR] = await Promise.allSettled([
-        apiRequest<{ farmers: Farmer[] }>("/api/admin/farmers").catch(() => ({ farmers: [] })),
-        apiRequest<{ applications: Application[] }>("/api/admin/applications").catch(() => ({ applications: [] })),
-        apiRequest<{ programmes: Programme[] }>("/api/admin/programmes").catch(() => ({ programmes: [] })),
-        apiRequest<DashboardSummary>("/api/admin/summary").catch(() => null),
-        apiRequest<{ beneficiaries: Beneficiary[] }>("/api/admin/beneficiaries").catch(() => ({ beneficiaries: [] })),
-        apiRequest<{ batches: DistributionBatch[] }>("/api/admin/distribution-batches").catch(() => ({ batches: [] })),
-        apiRequest<{ budgets: Budget[] }>("/api/admin/budgets").catch(() => ({ budgets: [] })),
-        apiRequest<{ complaints: Complaint[] }>("/api/admin/complaints").catch(() => ({ complaints: [] })),
-        apiRequest<{ notifications: Notification[] }>("/api/admin/notifications").catch(() => ({ notifications: [] })),
-        apiRequest<{ uploads: UploadItem[] }>("/api/admin/uploads").catch(() => ({ uploads: [] })),
-        apiRequest<BlockchainOverview>("/api/admin/blockchain").catch(() => null),
-        isAdmin ? apiRequest<{ staff: StaffAccount[] }>("/api/admin/staff").catch(() => ({ staff: [] })) : Promise.resolve({ staff: [] }),
-        isAdmin ? apiRequest<{ entries: AuditEntry[] }>("/api/admin/audit").catch(() => ({ entries: [] })) : Promise.resolve({ entries: [] }),
+        apiRequest<{ farmers: Farmer[] }>("/api/admin/farmers"),
+        apiRequest<{ applications: Application[] }>("/api/admin/applications"),
+        apiRequest<{ programmes: Programme[] }>("/api/admin/programmes"),
+        apiRequest<DashboardSummary>("/api/admin/summary"),
+        apiRequest<{ beneficiaries: Beneficiary[] }>("/api/admin/beneficiaries"),
+        apiRequest<{ batches: DistributionBatch[] }>("/api/admin/distribution-batches"),
+        apiRequest<{ budgets: Budget[] }>("/api/admin/budgets"),
+        apiRequest<{ complaints: Complaint[] }>("/api/admin/complaints"),
+        apiRequest<{ notifications: Notification[] }>("/api/admin/notifications"),
+        apiRequest<{ uploads: UploadItem[] }>("/api/admin/uploads"),
+        apiRequest<BlockchainOverview>("/api/admin/blockchain"),
+        isAdmin ? apiRequest<{ staff: StaffAccount[] }>("/api/admin/staff") : Promise.resolve({ staff: [] }),
+        isAdmin ? apiRequest<{ entries: AuditEntry[] }>("/api/admin/audit") : Promise.resolve({ entries: [] }),
       ]);
       const v = <T,>(r: PromiseSettledResult<T>, fb: T): T => r.status === "fulfilled" ? r.value : fb;
       const coreResults = [fR, aR, pR, sR];
@@ -186,16 +210,25 @@ function App() {
     }
   }, []);
 
-  useEffect(() => { void refreshAuth(); }, []);
+  const loadMetaLocations = useCallback(async () => {
+    try {
+      const meta = await apiRequest<{ wards: WardMeta[]; cooperatives: Cooperative[] }>("/api/meta/locations");
+      setWards(meta.wards || []);
+      setCooperatives(meta.cooperatives || []);
+    } catch {
+      // Fallback safely if locations metadata cannot load yet
+    }
+  }, []);
+
+  useEffect(() => { void refreshAuth(); void loadMetaLocations(); }, [loadMetaLocations]);
   useEffect(() => {
-    // Don't fire until auth check has resolved — avoids 401 on page load
-    if (!authLoading && authUser && workspace === "admin" && ["admin", "staff"].includes(authUser.role)) {
+    if (authUser && ["admin", "staff"].includes(authUser.role) && workspace === "admin") {
       void loadAllData(authUser.role);
     }
-  }, [authLoading, authUser?.id, authUser?.role, workspace, loadAllData]);
+  }, [authUser?.id, authUser?.role, workspace, loadAllData]);
 
   useEffect(() => {
-    const h = () => setWorkspace(window.location.pathname === "/farmer" ? "farmer" : "admin");
+    const h = () => setWorkspace(resolveWorkspaceFromPath(window.location.pathname));
     window.addEventListener("popstate", h);
     return () => window.removeEventListener("popstate", h);
   }, []);
@@ -213,11 +246,20 @@ function App() {
 
   useEffect(() => () => { if (toastTimer.current !== undefined) window.clearTimeout(toastTimer.current); }, []);
 
+  const openWorkspace = (target: "public" | "admin" | "farmer") => {
+    const nextPath = target === "farmer" ? "/farmer" : target === "admin" ? "/admin" : "/";
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, "", nextPath);
+    }
+    setWorkspace(target);
+    setMobileNav(false);
+  };
   const navigate = (s: Section) => { setSection(s); setSearch(""); setMobileNav(false); };
   const signOut = async () => {
     try {
       await apiRequest<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
     } catch {
+      // Clear local session state even if server session already expired
     } finally {
       setAuthUser(null);
       setData(emptyData);
@@ -242,6 +284,14 @@ function App() {
   };
 
   if (authLoading) return <AuthLoading />;
+  if (workspace === "public") {
+    return (
+      <PublicGateway
+        initialPage={resolvePublicSubPage(window.location.pathname)}
+        onOpenFarmerPortal={() => openWorkspace("farmer")}
+      />
+    );
+  }
   if (workspace === "farmer") {
     if (authUser && authUser.role !== "farmer") {
       return <RoleDenied onSignOut={() => setAuthUser(null)} />;
@@ -252,6 +302,7 @@ function App() {
         user={authUser}
         onSignedIn={setAuthUser}
         onSignedOut={() => setAuthUser(null)}
+        onOpenPublicSite={() => openWorkspace("public")}
       />
     );
   }
@@ -263,6 +314,7 @@ function App() {
     return (
       <StaffSignIn
         onSignedIn={setAuthUser}
+        onOpenPublicSite={() => openWorkspace("public")}
         needsAdminSetup={needsAdminSetup}
         onAdminSetupComplete={() => setNeedsAdminSetup(false)}
         notice={authError ? `Account service error: ${authError}` : undefined}
@@ -317,7 +369,7 @@ function App() {
           <button className="icon-button menu-button" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={21} /></button>
           <div className="breadcrumb"><span>Ushongo LGA</span><ChevronRight size={15} /><strong>{section}</strong></div>
           <div className="topbar-actions">
-            <div className="system-status"><span className="status-dot" /> Connected</div>
+            <button className="button button-secondary compact" onClick={() => openWorkspace("public")}>Public gateway</button>
             <button className="icon-button" title="Refresh" aria-label="Refresh data" onClick={() => void loadAllData(authUser.role)}><RefreshCw size={17} /></button>
             <button className="icon-button notification-button" aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`} onClick={() => navigate("Notifications")}>
               <Bell size={19} />{unreadCount > 0 && <i className="notif-dot" />}
@@ -366,12 +418,15 @@ function App() {
           {loading
             ? <div className="data-loading" role="status"><RefreshCw size={20} className="spin" /><span>Loading…</span></div>
             : section === "Overview"
-              ? <Dashboard data={data} search={search} onNavigate={navigate} />
+              ? <Dashboard data={data} search={search} onNavigate={navigate} onToast={showToast} />
               : <SectionPage
                   section={section}
                   search={search}
                   data={data}
+                  wards={wards}
+                  cooperatives={cooperatives}
                   isAdmin={isAdmin}
+                  onRefresh={async () => { await loadAllData(authUser.role); await loadMetaLocations(); }}
                   onDecision={async (ref, stage, reason?) => {
                     try {
                       const r = await apiRequest<{ application: Application; beneficiary?: Beneficiary | null }>(`/api/admin/applications/${encodeURIComponent(ref)}`, {
@@ -562,6 +617,8 @@ function App() {
           section={section}
           farmers={data.farmers}
           programmes={data.programmes}
+          wards={wards}
+          cooperatives={cooperatives}
           onClose={() => setModal(false)}
           onCreate={async (record, pw) => {
             if ("staffRole" in record) {
@@ -675,6 +732,7 @@ function App() {
               <span>Published uploads &amp; notices sync automatically to registered farmers.</span>
             </div>
             <div className="modal-actions">
+              <button className="button button-secondary" onClick={() => { setSettingsOpen(false); openWorkspace("public"); }}>Public Gateway</button>
               <button className="button button-secondary" onClick={() => setSettingsOpen(false)}>Close</button>
               <button className="button button-primary" onClick={() => { setSettingsOpen(false); void signOut(); }}><LogOut size={15} />Sign out</button>
             </div>
@@ -688,7 +746,7 @@ function App() {
             <div className="modal-heading"><div><div className="modal-icon"><CircleHelp size={19} /></div><h2 id="help-title">Help</h2></div><button className="icon-button" aria-label="Close" onClick={() => setHelpOpen(false)}><X size={19} /></button></div>
             <div className="settings-content">
               <strong>ASMS Staff &amp; Farmer Workflows</strong>
-              <span>Agricultural officers verify farmer records and recommend applications. LGA Administrators issue final approvals, which automatically create beneficiary entitlements and notify the farmer.</span>
+              <span>Farmers register and apply via <strong>/farmer</strong>. Agricultural officers verify farmer records and recommend applications. LGA Administrators issue final approvals, which automatically create beneficiary entitlements and notify the farmer.</span>
             </div>
             <div className="modal-notice"><ShieldCheck size={15} /><span>SMS, external NIN verification, and bank disbursement require authorized government integrations.</span></div>
             <div className="modal-actions"><button className="button button-primary" onClick={() => setHelpOpen(false)}>Got it</button></div>
@@ -700,7 +758,8 @@ function App() {
   );
 }
 
-function Dashboard({ data, search, onNavigate }: { data: AppData; search: string; onNavigate: (s: Section) => void }) {
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+function Dashboard({ data, search, onNavigate, onToast }: { data: AppData; search: string; onNavigate: (s: Section) => void; onToast: (msg: string) => void }) {
   const { farmers, programmes, applications, beneficiaries, batches, summary } = data;
   const activeProgrammes = programmes.filter((p) => ["Active", "Closing soon", "Published"].includes(p.status));
   const reviewApps = applications.filter((a) => ["Submitted", "Under Review", "Recommended", "Officer review", "Awaiting decision"].includes(a.stage));
@@ -746,7 +805,7 @@ function Dashboard({ data, search, onNavigate }: { data: AppData; search: string
         </div>
         <div className="panel programme-panel">
           <div className="panel-header"><div><h2>Programme overview</h2><p>Current activity across your LGA.</p></div><button className="icon-button small-more" onClick={() => onNavigate("Programmes")}><Ellipsis size={19} /></button></div>
-          <div className="programme-highlight"><div className="highlight-icon"><Sprout size={18} /></div><div className="highlight-copy"><strong>{activeProgrammes[0]?.name ?? "No active programmes"}</strong><span>{activeProgrammes[0] ? `${activeProgrammes[0].status} · ${activeProgrammes[0].period}` : "Create a programme to get started"}</span></div>{activeProgrammes[0] && <span className="live-pill"><i /> Active</span>}</div>
+          <div className="programme-highlight"><div className="highlight-icon"><Sprout size={18} /></div><div className="highlight-copy"><strong>{activeProgrammes[0]?.name ?? "No active programmes"}</strong><span>{activeProgrammes[0] ? `${activeProgrammes[0].status} · ${activeProgrammes[0].period}` : "Create a programme to get started"}</span></div>{activeProgrammes[0] && <span className="live-pill">Active</span>}</div>
           <div className="programme-stats"><div><span>Reviewed</span><strong>{applications.filter((a) => ["Approved", "Rejected"].includes(a.stage)).length}</strong></div><div><span>Approved</span><strong>{approvedCount}</strong></div><div><span>Pending</span><strong>{pendingCount}</strong></div></div>
           <button className="panel-footer-link" onClick={() => onNavigate("Programmes")}>View programme details <ArrowRight size={15} /></button>
         </div>
@@ -764,7 +823,8 @@ function Dashboard({ data, search, onNavigate }: { data: AppData; search: string
             {([
               ["Review pending applications", "Applications", pendingCount],
               ["Verify farmer records", "Farmers", farmers.filter((f) => f.verification !== "Verified").length],
-              ["View beneficiaries", "Beneficiaries", approvedCount],
+              ["View farm parcels & map", "Farms & Map", undefined],
+              ["Manage stock & allocations", "Inventory & Suppliers", undefined],
               ["Open complaints", "Complaints", openComplaintsCount],
             ] as [string, Section, number | undefined][]).map(([lbl, sec, cnt]) => (
               <button key={sec} className="quick-access-item" onClick={() => onNavigate(sec)}>
@@ -775,6 +835,9 @@ function Dashboard({ data, search, onNavigate }: { data: AppData; search: string
           </div>
         </div>
       </section>
+      <div style={{ marginTop: 18 }}>
+        <AnalyticsPanel onToast={onToast} />
+      </div>
     </>
   );
 }
@@ -791,14 +854,16 @@ function MetricCard({ title, value, change, caption, icon, tone, trend }: { titl
   );
 }
 
+// ─── SECTION PAGE ─────────────────────────────────────────────────────────────
 function SectionPage({
-  section, search, data, isAdmin,
+  section, search, data, wards, cooperatives, isAdmin, onRefresh,
   onDecision, onFarmerVerification, onBeneficiaryDistribution, onDistributionStatus,
   onProgrammeStatus, onProgrammeDelete, onBudgetUpdate, onComplaintUpdate,
   onUploadToggle, onUploadDelete, onAnchorRecord, onVerifyAnchor,
   onNotificationRead, onNotificationsReadAll, onToast, onExport,
 }: {
-  section: Section; search: string; data: AppData; isAdmin: boolean;
+  section: Section; search: string; data: AppData; wards: WardMeta[]; cooperatives: Cooperative[]; isAdmin: boolean;
+  onRefresh: () => Promise<void>;
   onDecision: (ref: string, stage: Application["stage"], reason?: string) => Promise<void>;
   onFarmerVerification: (id: string, v: Farmer["verification"], note?: string) => Promise<void>;
   onBeneficiaryDistribution: (id: string, d: Beneficiary["distribution"]) => Promise<void>;
@@ -817,24 +882,84 @@ function SectionPage({
   onExport: typeof downloadCsv;
 }) {
   const q = search.trim().toLowerCase();
-  const visibleFarmers = useMemo(() => data.farmers.filter((f) => `${f.name} ${f.id} ${f.community} ${f.phone}`.toLowerCase().includes(q)), [data.farmers, q]);
+  const visibleFarmers = useMemo(() => data.farmers.filter((f) => `${f.name} ${f.id} ${f.ward ?? ""} ${f.community} ${f.phone} ${(f.crops || []).join(" ")}`.toLowerCase().includes(q)), [data.farmers, q]);
   const visibleApps = useMemo(() => data.applications.filter((a) => `${a.farmer} ${a.reference} ${a.programme} ${a.stage}`.toLowerCase().includes(q)), [data.applications, q]);
 
   if (section === "Staff") return <StaffTable staff={data.staff} />;
-  if (section === "Farmers") return <FarmersTable farmers={visibleFarmers} onVerification={onFarmerVerification} onExport={onExport} />;
+  if (section === "Farmers") {
+    return (
+      <FarmersTable
+        farmers={visibleFarmers}
+        wards={wards}
+        cooperatives={cooperatives}
+        isAdmin={isAdmin}
+        onVerification={onFarmerVerification}
+        onRefresh={onRefresh}
+        onToast={onToast}
+        onExport={onExport}
+      />
+    );
+  }
+  if (section === "Farms & Map") return <FarmMapPanel farmers={data.farmers} wards={wards} onToast={onToast} />;
+  if (section === "Cooperatives & Officers") return <CooperativesAndOfficersPanel farmers={data.farmers} wards={wards} isAdmin={isAdmin} onToast={onToast} />;
   if (section === "Programmes") return <ProgrammesTable programmes={data.programmes} search={q} isAdmin={isAdmin} onStatus={onProgrammeStatus} onDelete={onProgrammeDelete} onExport={onExport} />;
   if (section === "Applications") return <ApplicationsTable applications={visibleApps} isAdmin={isAdmin} onDecision={onDecision} onToast={onToast} />;
   if (section === "Beneficiaries") return <BeneficiariesPage beneficiaries={data.beneficiaries} query={q} onDistribution={onBeneficiaryDistribution} onExport={onExport} />;
-  if (section === "Distribution") return <DistributionPage batches={data.batches} query={q} onStatus={onDistributionStatus} onExport={onExport} />;
+  if (section === "Inventory & Suppliers") return <InventoryAndSuppliersPanel wards={wards} isAdmin={isAdmin} onToast={onToast} />;
+  if (section === "Distribution") {
+    return (
+      <div className="ext-stack">
+        <AllocationsPanel beneficiaries={data.beneficiaries} isAdmin={isAdmin} onToast={onToast} onSynced={onRefresh} />
+        <DistributionPage batches={data.batches} query={q} onStatus={onDistributionStatus} onExport={onExport} />
+      </div>
+    );
+  }
   if (section === "Budgets") return <BudgetsPage budgets={data.budgets} query={q} isAdmin={isAdmin} onUpdate={onBudgetUpdate} onExport={onExport} />;
+  if (section === "Marketplace") return <MarketplaceModerationPanel onToast={onToast} />;
   if (section === "Uploads & Notices") return <UploadsPage uploads={data.uploads} query={q} isAdmin={isAdmin} onToggle={onUploadToggle} onDelete={onUploadDelete} onToast={onToast} />;
   if (section === "Complaints") return <ComplaintsPage complaints={data.complaints} query={q} onUpdate={onComplaintUpdate} onExport={onExport} />;
-  if (section === "Notifications") return <NotificationsPage notifications={data.notifications} isAdmin={isAdmin} onRead={onNotificationRead} onReadAll={onNotificationsReadAll} />;
+  if (section === "Notifications") {
+    return (
+      <div className="ext-stack">
+        <NotificationsPage notifications={data.notifications} onRead={onNotificationRead} onReadAll={onNotificationsReadAll} />
+        <ChannelNotificationManagement farmers={data.farmers} wards={wards} isAdmin={isAdmin} onToast={onToast} />
+      </div>
+    );
+  }
   if (section === "Blockchain") return <BlockchainPage overview={data.blockchain} data={data} query={q} isAdmin={isAdmin} onAnchor={onAnchorRecord} onVerify={onVerifyAnchor} />;
   if (section === "Audit log") return <AuditLogPage entries={data.auditLog} query={q} onExport={onExport} />;
-  return <ReportsPage farmers={data.farmers} applications={data.applications} beneficiaries={data.beneficiaries} batches={data.batches} onExport={onExport} />;
+  return (
+    <div className="ext-stack">
+      <EnhancedReportsPanel
+        farmers={data.farmers}
+        programmes={data.programmes}
+        applications={data.applications}
+        beneficiaries={data.beneficiaries}
+        batches={data.batches}
+        wards={wards}
+        onToast={onToast}
+        onCsvExport={(kind) => {
+          if (kind === "farmers") {
+            onExport("asms-farmers.csv", ["Farmer ID", "Name", "Ward", "Community", "Phone", "Verification", "Joined"], data.farmers.map((f) => [f.id, f.name, f.ward ?? "", f.community, f.phone, f.verification, f.joined]));
+          } else if (kind === "applications") {
+            onExport("asms-applications.csv", ["Reference", "Farmer", "Programme", "Submitted", "Status"], data.applications.map((a) => [a.reference, a.farmer, a.programme, a.submitted, a.stage]));
+          } else if (kind === "beneficiaries") {
+            onExport("asms-beneficiaries.csv", ["ID", "Farmer", "Farmer ID", "Programme", "Approved", "Entitlement", "Distribution"], data.beneficiaries.map((b) => [b.id, b.farmer, b.farmerId, b.programme, b.approved, b.entitlement, b.distribution]));
+          } else if (kind === "batches") {
+            onExport("asms-distribution.csv", ["ID", "Batch", "Programme", "Location", "Beneficiaries", "Status"], data.batches.map((b) => [b.id, b.name, b.programme, b.location, String(b.beneficiaries), b.status]));
+          } else if (kind === "budgets") {
+            onExport("asms-budgets.csv", ["Programme", "Authorized", "Approved Alloc.", "Committed", "Disbursed", "Remaining", "Status"], data.budgets.map((b) => [b.programme, String(b.authorizedAmount), String(b.approvedAllocation), String(b.committed), String(b.disbursed), String(b.remaining), b.status]));
+          } else {
+            onExport("asms-audit-log.csv", ["Timestamp", "Actor", "Role", "Action", "Resource", "Resource ID", "Detail"], data.auditLog.map((e) => [e.timestamp, e.actor, e.actorRole, e.action, e.resource, e.resourceId ?? "", e.detail ?? ""]));
+          }
+        }}
+      />
+      <ReportsPage farmers={data.farmers} applications={data.applications} beneficiaries={data.beneficiaries} batches={data.batches} onExport={onExport} />
+    </div>
+  );
 }
 
+// ─── STAFF TABLE ──────────────────────────────────────────────────────────────
 function StaffTable({ staff }: { staff: StaffAccount[] }) {
   return (
     <>
@@ -863,48 +988,100 @@ function StaffTable({ staff }: { staff: StaffAccount[] }) {
   );
 }
 
-function FarmersTable({ farmers, onVerification, onExport }: {
+// ─── FARMERS TABLE ────────────────────────────────────────────────────────────
+function FarmersTable({ farmers, wards, cooperatives, isAdmin, onVerification, onRefresh, onToast, onExport }: {
   farmers: Farmer[];
+  wards: WardMeta[];
+  cooperatives: Cooperative[];
+  isAdmin: boolean;
   onVerification: (id: string, v: Farmer["verification"], note?: string) => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onToast: (msg: string) => void;
   onExport: typeof downloadCsv;
 }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("All statuses");
-  const filtered = farmers.filter((f) => status === "All statuses" || f.verification === status);
+  const [wardFilter, setWardFilter] = useState("All wards");
+  const [selectedFarmerId, setSelectedFarmerId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const filtered = farmers
+    .filter((f) => status === "All statuses" || f.verification === status)
+    .filter((f) => wardFilter === "All wards" || (f.ward || "Lessel") === wardFilter);
   const pageSize = 8;
   const cp = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
   const pageRows = filtered.slice((cp - 1) * pageSize, cp * pageSize);
 
   return (
     <>
-      <div className="list-summary"><div className="summary-item"><span>Total farmers</span><strong>{farmers.length}</strong></div><div className="summary-item"><span>Verified</span><strong>{farmers.filter((f) => f.verification === "Verified").length}</strong></div><div className="summary-item"><span>Pending</span><strong>{farmers.filter((f) => f.verification === "Pending verification").length}</strong></div><div className="summary-item"><span>Not verified</span><strong>{farmers.filter((f) => f.verification === "Not verified").length}</strong></div></div>
+      <div className="list-summary">
+        <div className="summary-item"><span>Total farmers</span><strong>{farmers.length}</strong></div>
+        <div className="summary-item"><span>Verified</span><strong>{farmers.filter((f) => f.verification === "Verified").length}</strong></div>
+        <div className="summary-item"><span>Pending</span><strong>{farmers.filter((f) => f.verification === "Pending verification").length}</strong></div>
+        <div className="summary-item"><span>Not verified / Flagged</span><strong>{farmers.filter((f) => f.verification === "Not verified" || f.verification === "Suspended").length}</strong></div>
+      </div>
       <div className="panel list-panel">
         <div className="list-toolbar">
-          <div><h2>All farmers <span className="result-count">{filtered.length}</span></h2><p>Farmer records registered in Ushongo LGA.</p></div>
+          <div><h2>All farmers <span className="result-count">{filtered.length}</span></h2><p>Farmer records registered across Ushongo LGA wards.</p></div>
           <div className="toolbar-buttons">
-            <select className="select-control" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option>All statuses</option><option>Verified</option><option>Pending verification</option><option>Partially verified</option><option>Not verified</option><option>Rejected</option></select>
-            <button className="button button-secondary compact" onClick={() => onExport("asms-farmers.csv", ["Farmer ID", "Name", "Community", "Phone", "Farm Size (ha)", "Verification", "Joined"], filtered.map((f) => [f.id, f.name, f.community, f.phone, String(f.farmSize ?? ""), f.verification, f.joined]))}><Download size={15} />Export CSV</button>
+            <select className="select-control" aria-label="Filter by ward" value={wardFilter} onChange={(e) => { setWardFilter(e.target.value); setPage(1); }}>
+              <option>All wards</option>
+              {wards.map((w) => <option key={w.code} value={w.name}>{w.name}</option>)}
+            </select>
+            <select className="select-control" aria-label="Filter by verification" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+              <option>All statuses</option>
+              <option>Verified</option>
+              <option>Pending verification</option>
+              <option>Partially verified</option>
+              <option>Not verified</option>
+              <option>Rejected</option>
+              <option>Suspended</option>
+            </select>
+            {isAdmin && (
+              <button className="button button-secondary compact" onClick={() => setImportOpen(true)}><Upload size={15} />Import CSV / Excel</button>
+            )}
+            <button className="button button-secondary compact" onClick={() => onExport("asms-farmers.csv", ["Farmer ID", "Name", "Ward", "Community", "Phone", "Source", "Farm Size (ha)", "Verification", "Joined"], filtered.map((f) => [f.id, f.name, f.ward ?? "", f.community, f.phone, f.registrationSource ?? "self-registration", String(f.farmSize ?? ""), f.verification, f.joined]))}><Download size={15} />Export CSV</button>
           </div>
         </div>
         <div className="table-scroll">
           <table className="data-table">
-            <thead><tr><th>FARMER</th><th>COMMUNITY &amp; FARM</th><th>PHONE</th><th>VERIFICATION</th><th>DATE ADDED</th><th /></tr></thead>
+            <thead><tr><th>FARMER</th><th>WARD &amp; COMMUNITY</th><th>PHONE &amp; SOURCE</th><th>VERIFICATION</th><th>DATE ADDED</th><th /></tr></thead>
             <tbody>
               {pageRows.map((f, i) => (
                 <tr key={f.id}>
-                  <td><div className="person-cell"><div className={`person-avatar avatar-${i % 4}`}>{f.name.split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "FM"}</div><div><strong>{f.name}</strong><span>{f.id}</span></div></div></td>
-                  <td><strong>{f.community}</strong><br /><span className="muted-text">{f.farmSize ? `${f.farmSize} ha · ` : ""}{f.crops?.join(", ") ?? ""}</span></td>
-                  <td>{f.phone}</td>
+                  <td>
+                    <div className="person-cell">
+                      <div className={`person-avatar avatar-${i % 4}`}>{f.name.split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "FM"}</div>
+                      <div>
+                        <strong>{f.name}</strong>
+                        <span>{f.id}{f.isTestRecord ? " · TEST" : ""}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <strong>{f.ward || "Lessel"} · {f.community}</strong>
+                    <br />
+                    <span className="muted-text">{f.farmSize ? `${f.farmSize} ha · ` : ""}{f.crops?.join(", ") ?? ""}</span>
+                  </td>
+                  <td>
+                    <span>{f.phone}</span>
+                    <br />
+                    <small className="muted-text">{f.registrationSource || "self-registration"}</small>
+                  </td>
                   <td><StatusPill value={f.verification} /></td>
                   <td>{f.joined}</td>
                   <td>
-                    <select className="row-select" value={f.verification} onChange={(e) => void onVerification(f.id, e.target.value as Farmer["verification"])}>
-                      <option>Not verified</option>
-                      <option>Pending verification</option>
-                      <option>Partially verified</option>
-                      <option>Verified</option>
-                      <option>Rejected</option>
-                    </select>
+                    <div className="decision-actions">
+                      <button type="button" className="action-chip" onClick={() => setSelectedFarmerId(f.id)}>Dossier</button>
+                      <select className="row-select" value={f.verification} onChange={(e) => void onVerification(f.id, e.target.value as Farmer["verification"])}>
+                        <option>Not verified</option>
+                        <option>Pending verification</option>
+                        <option>Partially verified</option>
+                        <option>Verified</option>
+                        <option>Rejected</option>
+                        <option>Suspended</option>
+                      </select>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -914,10 +1091,33 @@ function FarmersTable({ farmers, onVerification, onExport }: {
         </div>
         <Pagination label="farmers" total={filtered.length} page={cp} pageSize={pageSize} onPageChange={setPage} />
       </div>
+
+      <DuplicateQueuePanel isAdmin={isAdmin} onResolved={onRefresh} onToast={onToast} />
+
+      {selectedFarmerId && (
+        <FarmerDetailModal
+          farmerId={selectedFarmerId}
+          wards={wards}
+          cooperatives={cooperatives}
+          isAdmin={isAdmin}
+          onClose={() => setSelectedFarmerId(null)}
+          onUpdated={onRefresh}
+          onToast={onToast}
+        />
+      )}
+
+      {importOpen && (
+        <FarmerImportModal
+          onClose={() => setImportOpen(false)}
+          onImported={onRefresh}
+          onToast={onToast}
+        />
+      )}
     </>
   );
 }
 
+// ─── PROGRAMMES TABLE ─────────────────────────────────────────────────────────
 function ProgrammesTable({ programmes: rows, search, isAdmin, onStatus, onDelete, onExport }: {
   programmes: Programme[];
   search: string;
@@ -983,6 +1183,7 @@ function ProgrammesTable({ programmes: rows, search, isAdmin, onStatus, onDelete
   );
 }
 
+// ─── APPLICATIONS TABLE ───────────────────────────────────────────────────────
 function ApplicationsTable({ applications: rows, isAdmin, onDecision, onToast }: {
   applications: Application[];
   isAdmin: boolean;
@@ -1102,6 +1303,7 @@ function ApplicationsTable({ applications: rows, isAdmin, onDecision, onToast }:
   );
 }
 
+// ─── BENEFICIARIES ────────────────────────────────────────────────────────────
 function BeneficiariesPage({ beneficiaries, query, onDistribution, onExport }: {
   beneficiaries: Beneficiary[];
   query: string;
@@ -1144,6 +1346,7 @@ function BeneficiariesPage({ beneficiaries, query, onDistribution, onExport }: {
   );
 }
 
+// ─── DISTRIBUTION ─────────────────────────────────────────────────────────────
 function DistributionPage({ batches, query, onStatus, onExport }: {
   batches: DistributionBatch[];
   query: string;
@@ -1184,6 +1387,7 @@ function DistributionPage({ batches, query, onStatus, onExport }: {
   );
 }
 
+// ─── BUDGETS ─────────────────────────────────────────────────────────────────
 function BudgetsPage({ budgets, query, isAdmin, onUpdate, onExport }: {
   budgets: Budget[];
   query: string;
@@ -1271,6 +1475,7 @@ function BudgetsPage({ budgets, query, isAdmin, onUpdate, onExport }: {
   );
 }
 
+// ─── COMPLAINTS ───────────────────────────────────────────────────────────────
 function ComplaintsPage({ complaints, query, onUpdate, onExport }: {
   complaints: Complaint[];
   query: string;
@@ -1353,9 +1558,9 @@ function ComplaintsPage({ complaints, query, onUpdate, onExport }: {
   );
 }
 
-function NotificationsPage({ notifications, isAdmin, onRead, onReadAll }: {
+// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
+function NotificationsPage({ notifications, onRead, onReadAll }: {
   notifications: Notification[];
-  isAdmin: boolean;
   onRead: (id: string) => Promise<void>;
   onReadAll: () => Promise<void>;
 }) {
@@ -1394,131 +1599,11 @@ function NotificationsPage({ notifications, isAdmin, onRead, onReadAll }: {
           {notifications.length === 0 && <EmptyState query={false} />}
         </div>
       </div>
-      {isAdmin && <ChannelNotificationManagement />}
     </>
   );
 }
 
-type ChannelMetrics = {
-  sms: number;
-  email: number;
-  delivered: number;
-  failed: number;
-  pending: number;
-  simulated: number;
-  blocked: number;
-  accepted: number;
-  smsDeliveryRate: number;
-  emailDeliveryRate: number;
-};
-
-type ChannelDelivery = {
-  id: string;
-  farmer: string;
-  farmerId: string;
-  channel: "sms" | "email" | "assisted";
-  destination: string | null;
-  status: string;
-  subject: string;
-  eventType: string;
-  createdAt: string;
-  attempts: number;
-  error?: string;
-};
-
-function ChannelNotificationManagement() {
-  const [metrics, setMetrics] = useState<ChannelMetrics | null>(null);
-  const [deliveries, setDeliveries] = useState<ChannelDelivery[]>([]);
-  const [audit, setAudit] = useState<Array<{ id: string; action: string; actor: string; farmer: string; channel: string; subject: string; detail?: string; createdAt: string }>>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [retrying, setRetrying] = useState("");
-
-  const refresh = async () => {
-    setError("");
-    try {
-      const result = await apiRequest<{
-        metrics: ChannelMetrics;
-        deliveries: ChannelDelivery[];
-        audit: typeof audit;
-      }>("/api/admin/notification-deliveries");
-      setMetrics(result.metrics);
-      setDeliveries(result.deliveries);
-      setAudit(result.audit);
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not load delivery records.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { void refresh(); }, []);
-
-  const retry = async (id: string) => {
-    setRetrying(id);
-    setError("");
-    try {
-      await apiRequest(`/api/admin/notification-deliveries/${encodeURIComponent(id)}/retry`, { method: "POST" });
-      await refresh();
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not retry delivery.");
-    } finally {
-      setRetrying("");
-    }
-  };
-
-  return (
-    <section className="channel-management">
-      <div className="list-toolbar"><div><h2>SMS &amp; email delivery</h2><p>Provider acceptance is not the same as confirmed delivery. Simulator messages are never reported as sent.</p></div><button className="button button-secondary compact" onClick={() => void refresh()}>Refresh</button></div>
-      {error && <div className="load-error-banner" role="alert">{error}</div>}
-      {loading ? <div className="data-loading">Loading channel delivery history...</div> : (
-        <>
-          <div className="channel-metrics">
-            {[
-              ["SMS attempts", metrics?.sms ?? 0],
-              ["Emails sent", metrics?.email ?? 0],
-              ["Provider confirmed", metrics?.delivered ?? 0],
-              ["Accepted / pending", (metrics?.accepted ?? 0) + (metrics?.pending ?? 0)],
-              ["Failed", metrics?.failed ?? 0],
-              ["SMS delivery rate", `${metrics?.smsDeliveryRate ?? 0}%`],
-              ["Email delivery rate", `${metrics?.emailDeliveryRate ?? 0}%`],
-            ].map(([label, value]) => <div className="channel-metric" key={label}><span>{label}</span><strong>{value}</strong></div>)}
-          </div>
-          <div className="panel list-panel">
-            <div className="list-toolbar"><div><h2>Delivery history <span className="result-count">{deliveries.length}</span></h2></div></div>
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead><tr><th>TIME</th><th>FARMER</th><th>CHANNEL</th><th>SUBJECT</th><th>STATUS</th><th>ATTEMPTS</th><th /></tr></thead>
-                <tbody>
-                  {deliveries.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.createdAt}</td>
-                      <td>{item.farmer}<small className="channel-farmer-id">{item.farmerId}</small></td>
-                      <td>{item.channel.toUpperCase()}</td>
-                      <td>{item.subject}{item.error && <small className="channel-delivery-error">{item.error}</small>}</td>
-                      <td><span className={`channel-status ${item.status}`}>{item.status === "simulated" ? "simulated · not sent" : item.status}</span></td>
-                      <td>{item.attempts}</td>
-                      <td>{item.status === "failed" && <button className="button button-secondary compact" disabled={retrying === item.id} onClick={() => void retry(item.id)}>{retrying === item.id ? "Retrying..." : "Retry"}</button>}</td>
-                    </tr>
-                  ))}
-                  {deliveries.length === 0 && <tr><td colSpan={7}>No SMS or email delivery attempts yet.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div className="panel list-panel channel-audit-panel">
-            <div className="list-toolbar"><div><h2>Notification audit trail</h2><p>Dispatch, callback, failure, and retry events.</p></div></div>
-            <div className="channel-audit-list">
-              {audit.map((entry) => <div key={entry.id}><strong>{entry.action.replace(/_/g, " ")}</strong><span>{entry.farmer} · {entry.channel} · {entry.subject}</span><small>{entry.actor} · {entry.createdAt}{entry.detail ? ` · ${entry.detail}` : ""}</small></div>)}
-              {audit.length === 0 && <p>No notification audit entries yet.</p>}
-            </div>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
+// ─── AUDIT LOG ────────────────────────────────────────────────────────────────
 function AuditLogPage({ entries, query, onExport }: { entries: AuditEntry[]; query: string; onExport: typeof downloadCsv }) {
   const [page, setPage] = useState(1);
   const rows = entries.filter((e) => `${e.actor} ${e.action} ${e.resource} ${e.detail ?? ""}`.toLowerCase().includes(query));
@@ -1555,6 +1640,7 @@ function AuditLogPage({ entries, query, onExport }: { entries: AuditEntry[]; que
   );
 }
 
+// ─── REPORTS ──────────────────────────────────────────────────────────────────
 function ReportsPage({ farmers, applications, beneficiaries, batches, onExport }: {
   farmers: Farmer[];
   applications: Application[];
@@ -1584,6 +1670,7 @@ function ReportsPage({ farmers, applications, beneficiaries, batches, onExport }
   );
 }
 
+// ─── UPLOADS & FARMER NOTICES ─────────────────────────────────────────────────
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -1720,6 +1807,7 @@ function UploadsPage({ uploads, query, isAdmin, onToggle, onDelete, onToast }: {
   );
 }
 
+// ─── ETHEREUM BLOCKCHAIN REGISTRY ─────────────────────────────────────────────
 function BlockchainPage({ overview, data, query, isAdmin, onAnchor, onVerify }: {
   overview: BlockchainOverview | null;
   data: AppData;
@@ -1888,15 +1976,21 @@ function BlockchainPage({ overview, data, query, isAdmin, onAnchor, onVerify }: 
   );
 }
 
-function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
+// ─── CREATE MODAL ─────────────────────────────────────────────────────────────
+function CreateModal({ section, farmers, programmes, wards, cooperatives, onClose, onCreate }: {
   section: Section;
   farmers: Farmer[];
   programmes: Programme[];
+  wards: WardMeta[];
+  cooperatives: Cooperative[];
   onClose: () => void;
   onCreate: (record: CreatePayload, pw?: string) => Promise<void>;
 }) {
   const [name, setName] = useState("");
+  const [ward, setWard] = useState("Lessel");
   const [community, setCommunity] = useState("");
+  const [registrationSource, setRegistrationSource] = useState<RegistrationSource>("assisted");
+  const [cooperativeId, setCooperativeId] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [farmLocation, setFarmLocation] = useState("");
@@ -1983,7 +2077,7 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
       password = pw;
     } else if (isFarmer) {
       if (!name.trim() || !phone.trim() || !community.trim() || !farmLocation.trim() || !farmSize || !farmingType || !crops.trim() || !pw) { setError("Complete all required fields."); return; }
-      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError("Enter a valid email address or leave it blank."); return; }
+      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError("Enter a valid email address."); return; }
       const digits = phone.replace(/\D/g, "");
       if (digits.length < 10 || digits.length > 15) { setError("Phone number must contain 10 to 15 digits."); return; }
       if (!Number.isFinite(Number(farmSize)) || Number(farmSize) <= 0) { setError("Farm size must be greater than zero."); return; }
@@ -1993,6 +2087,7 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
         id: "PENDING",
         name: name.trim(),
         email: email.trim() ? email.trim().toLowerCase() : null,
+        ward,
         community: community.trim(),
         phone: phone.trim(),
         farms: 1,
@@ -2000,6 +2095,8 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
         farmSize: Number(farmSize),
         farmingType,
         crops: crops.split(",").map((c) => c.trim()).filter(Boolean),
+        registrationSource,
+        cooperativeId: cooperativeId || null,
         verification: "Not verified",
         joined: "Today",
       };
@@ -2093,23 +2190,49 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
             <>
               <label>Email address<input type="email" autoFocus autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@organization.gov.ng" /></label>
               <label>Account role<select value={staffRole} onChange={(e) => setStaffRole(e.target.value as "staff" | "admin")}><option value="staff">Agricultural officer</option><option value="admin">LGA Administrator</option></select></label>
-              <label>Temporary password<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} /><small>At least 12 characters.</small></label>
-              <label>Confirm password<input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} /></label>
+              <label>Temporary password<PasswordInput value={pw} onChange={(e) => setPw(e.target.value)} /><small>At least 12 characters.</small></label>
+              <label>Confirm password<PasswordInput value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} /></label>
             </>
           )}
 
           {isFarmer && (
             <>
               <label>Full name<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Aondoakaa Iorfa" /></label>
-              <label>Email address (optional)<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /><small>Phone notifications work without email.</small></label>
+              <label>Email address (optional — leave blank for farmers without internet)<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="optional@example.com" /></label>
+              <label>
+                Ward (Ushongo LGA)
+                <select value={ward} onChange={(e) => setWard(e.target.value)}>
+                  {(wards.length ? wards : [{ code: "USH-01", name: "Lessel" } as WardMeta]).map((w) => (
+                    <option key={w.code} value={w.name}>{w.name}</option>
+                  ))}
+                </select>
+              </label>
               <label>Community<input value={community} onChange={(e) => setCommunity(e.target.value)} /></label>
-              <label>Phone number<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
+              <label>Phone number (for SMS alerts on basic/feature phones)<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="080... or +234..." /></label>
+              <label>
+                Registration source
+                <select value={registrationSource} onChange={(e) => setRegistrationSource(e.target.value as RegistrationSource)}>
+                  <option value="assisted">Assisted registration</option>
+                  <option value="field_officer">Field officer capture</option>
+                  <option value="cooperative_referral">Cooperative referral</option>
+                  <option value="self-registration">Self-registration</option>
+                </select>
+              </label>
+              {cooperatives.length > 0 && (
+                <label>
+                  Cooperative (optional)
+                  <select value={cooperativeId} onChange={(e) => setCooperativeId(e.target.value)}>
+                    <option value="">None / Independent farmer</option>
+                    {cooperatives.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.ward})</option>)}
+                  </select>
+                </label>
+              )}
               <label>Farm location<input value={farmLocation} onChange={(e) => setFarmLocation(e.target.value)} /></label>
               <label>Farm size (ha)<input type="number" min="0.1" step="0.1" value={farmSize} onChange={(e) => setFarmSize(e.target.value)} /></label>
               <label>Farming type<select value={farmingType} onChange={(e) => setFarmingType(e.target.value)}><option value="">Select type</option><option>Crop farming</option><option>Livestock farming</option><option>Mixed farming</option><option>Other</option></select></label>
               <label>Crops cultivated<input value={crops} onChange={(e) => setCrops(e.target.value)} placeholder="maize, cassava" /></label>
-              <label>Temporary password<input type="password" minLength={6} maxLength={8} value={pw} onChange={(e) => setPw(e.target.value)} /><small>6–8 characters.</small></label>
-              <label>Confirm password<input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} /></label>
+              <label>Temporary password<PasswordInput minLength={6} maxLength={8} value={pw} onChange={(e) => setPw(e.target.value)} /><small>6–8 characters.</small></label>
+              <label>Confirm password<PasswordInput value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} /></label>
             </>
           )}
 
@@ -2190,6 +2313,7 @@ function CreateModal({ section, farmers, programmes, onClose, onCreate }: {
   );
 }
 
+// ─── SHARED COMPONENTS ────────────────────────────────────────────────────────
 function StatusPill({ value }: { value: string }) {
   const n = value.toLowerCase();
   const type = n.includes("verified") && !n.includes("not") && !n.includes("partial") ? "success"

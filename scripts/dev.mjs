@@ -1,10 +1,9 @@
-import "dotenv/config";
 import { spawn } from "node:child_process";
 
-const apiPort = process.env.PORT || process.env.ASMS_API_PORT || "3001";
+const apiPort = process.env.ASMS_API_PORT || "3001";
 const apiHost = process.env.ASMS_API_HOST || "127.0.0.1";
 
-const api = spawn(process.execPath, ["backend/index.mjs"], { stdio: "inherit" });
+const api = spawn(process.execPath, ["server/index.mjs"], { stdio: "inherit" });
 
 const waitForApi = async () => {
   for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -13,6 +12,7 @@ const waitForApi = async () => {
       const response = await fetch(`http://${apiHost}:${apiPort}/api/health`, { signal: AbortSignal.timeout(1000) });
       if (response.ok) return;
     } catch {
+      // API not listening yet; keep waiting.
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
