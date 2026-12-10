@@ -758,7 +758,6 @@ function App() {
   );
 }
 
-// ─── DASHBOARD ────────────────────────────────────────────────────────────────
 function Dashboard({ data, search, onNavigate, onToast }: { data: AppData; search: string; onNavigate: (s: Section) => void; onToast: (msg: string) => void }) {
   const { farmers, programmes, applications, beneficiaries, batches, summary } = data;
   const activeProgrammes = programmes.filter((p) => ["Active", "Closing soon", "Published"].includes(p.status));
@@ -854,7 +853,6 @@ function MetricCard({ title, value, change, caption, icon, tone, trend }: { titl
   );
 }
 
-// ─── SECTION PAGE ─────────────────────────────────────────────────────────────
 function SectionPage({
   section, search, data, wards, cooperatives, isAdmin, onRefresh,
   onDecision, onFarmerVerification, onBeneficiaryDistribution, onDistributionStatus,
@@ -959,7 +957,6 @@ function SectionPage({
   );
 }
 
-// ─── STAFF TABLE ──────────────────────────────────────────────────────────────
 function StaffTable({ staff }: { staff: StaffAccount[] }) {
   return (
     <>
@@ -988,7 +985,6 @@ function StaffTable({ staff }: { staff: StaffAccount[] }) {
   );
 }
 
-// ─── FARMERS TABLE ────────────────────────────────────────────────────────────
 function FarmersTable({ farmers, wards, cooperatives, isAdmin, onVerification, onRefresh, onToast, onExport }: {
   farmers: Farmer[];
   wards: WardMeta[];
@@ -1117,7 +1113,6 @@ function FarmersTable({ farmers, wards, cooperatives, isAdmin, onVerification, o
   );
 }
 
-// ─── PROGRAMMES TABLE ─────────────────────────────────────────────────────────
 function ProgrammesTable({ programmes: rows, search, isAdmin, onStatus, onDelete, onExport }: {
   programmes: Programme[];
   search: string;
@@ -1183,7 +1178,6 @@ function ProgrammesTable({ programmes: rows, search, isAdmin, onStatus, onDelete
   );
 }
 
-// ─── APPLICATIONS TABLE ───────────────────────────────────────────────────────
 function ApplicationsTable({ applications: rows, isAdmin, onDecision, onToast }: {
   applications: Application[];
   isAdmin: boolean;
@@ -1303,7 +1297,6 @@ function ApplicationsTable({ applications: rows, isAdmin, onDecision, onToast }:
   );
 }
 
-// ─── BENEFICIARIES ────────────────────────────────────────────────────────────
 function BeneficiariesPage({ beneficiaries, query, onDistribution, onExport }: {
   beneficiaries: Beneficiary[];
   query: string;
@@ -1346,7 +1339,6 @@ function BeneficiariesPage({ beneficiaries, query, onDistribution, onExport }: {
   );
 }
 
-// ─── DISTRIBUTION ─────────────────────────────────────────────────────────────
 function DistributionPage({ batches, query, onStatus, onExport }: {
   batches: DistributionBatch[];
   query: string;
@@ -1387,7 +1379,6 @@ function DistributionPage({ batches, query, onStatus, onExport }: {
   );
 }
 
-// ─── BUDGETS ─────────────────────────────────────────────────────────────────
 function BudgetsPage({ budgets, query, isAdmin, onUpdate, onExport }: {
   budgets: Budget[];
   query: string;
@@ -1475,7 +1466,6 @@ function BudgetsPage({ budgets, query, isAdmin, onUpdate, onExport }: {
   );
 }
 
-// ─── COMPLAINTS ───────────────────────────────────────────────────────────────
 function ComplaintsPage({ complaints, query, onUpdate, onExport }: {
   complaints: Complaint[];
   query: string;
@@ -1558,7 +1548,6 @@ function ComplaintsPage({ complaints, query, onUpdate, onExport }: {
   );
 }
 
-// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
 function NotificationsPage({ notifications, onRead, onReadAll }: {
   notifications: Notification[];
   onRead: (id: string) => Promise<void>;
@@ -1603,7 +1592,6 @@ function NotificationsPage({ notifications, onRead, onReadAll }: {
   );
 }
 
-// ─── AUDIT LOG ────────────────────────────────────────────────────────────────
 function AuditLogPage({ entries, query, onExport }: { entries: AuditEntry[]; query: string; onExport: typeof downloadCsv }) {
   const [page, setPage] = useState(1);
   const rows = entries.filter((e) => `${e.actor} ${e.action} ${e.resource} ${e.detail ?? ""}`.toLowerCase().includes(query));
@@ -1640,7 +1628,6 @@ function AuditLogPage({ entries, query, onExport }: { entries: AuditEntry[]; que
   );
 }
 
-// ─── REPORTS ──────────────────────────────────────────────────────────────────
 function ReportsPage({ farmers, applications, beneficiaries, batches, onExport }: {
   farmers: Farmer[];
   applications: Application[];
@@ -1670,7 +1657,6 @@ function ReportsPage({ farmers, applications, beneficiaries, batches, onExport }
   );
 }
 
-// ─── UPLOADS & FARMER NOTICES ─────────────────────────────────────────────────
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -1807,7 +1793,6 @@ function UploadsPage({ uploads, query, isAdmin, onToggle, onDelete, onToast }: {
   );
 }
 
-// ─── ETHEREUM BLOCKCHAIN REGISTRY ─────────────────────────────────────────────
 function BlockchainPage({ overview, data, query, isAdmin, onAnchor, onVerify }: {
   overview: BlockchainOverview | null;
   data: AppData;
@@ -1976,7 +1961,6 @@ function BlockchainPage({ overview, data, query, isAdmin, onAnchor, onVerify }: 
   );
 }
 
-// ─── CREATE MODAL ─────────────────────────────────────────────────────────────
 function CreateModal({ section, farmers, programmes, wards, cooperatives, onClose, onCreate }: {
   section: Section;
   farmers: Farmer[];
@@ -2313,7 +2297,6 @@ function CreateModal({ section, farmers, programmes, wards, cooperatives, onClos
   );
 }
 
-// ─── SHARED COMPONENTS ────────────────────────────────────────────────────────
 function StatusPill({ value }: { value: string }) {
   const n = value.toLowerCase();
   const type = n.includes("verified") && !n.includes("not") && !n.includes("partial") ? "success"

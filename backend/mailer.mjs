@@ -1,9 +1,6 @@
 import nodemailer from "nodemailer";
 import { resolveMx } from "node:dns/promises";
 
-// ── SMTP configuration ───────────────────────────────────────────────────────
-// Production requires SMTP_HOST, SMTP_USER, and SMTP_PASS. Development can
-// simulate verification email delivery and return the code to the local UI.
 const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
 const transporter = smtpConfigured
@@ -15,7 +12,6 @@ const transporter = smtpConfigured
     })
   : null;
 
-// Known disposable/inbox services that exist solely to bypass verification
 const DISPOSABLE_DOMAINS = new Set([
   "mailinator.com", "tempmail.com", "temp-mail.org", "10minutemail.com",
   "guerrillamail.com", "yopmail.com", "trashmail.com", "sharklasers.com",
@@ -27,8 +23,6 @@ export function isMailerConfigured() {
   return smtpConfigured;
 }
 
-// Verify the email's domain actually has mail servers (MX records).
-// Catches fake domains like "test@gmai.con" or "user@fakedomain.xyz".
 export async function isEmailDomainReceivable(email) {
   const domain = String(email).split("@")[1]?.toLowerCase().trim();
   if (!domain) return { receivable: false, reason: "Invalid email address." };

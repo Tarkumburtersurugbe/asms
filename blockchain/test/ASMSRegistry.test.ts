@@ -22,7 +22,6 @@ describe("ASMSRegistry", function () {
     const [matchesProg] = await registry.verifyAnchor(1, progRef, 0, progHash);
     expect(matchesProg).to.equal(true);
 
-    // Zero PII beneficiary approval anchor
     const appRefHash = ethers.keccak256(ethers.toUtf8Bytes("APP-2026-0001"));
     const approvalHash = ethers.keccak256(ethers.toUtf8Bytes("approval-evidence-0001"));
     await registry.connect(admin).anchorBeneficiaryApproval(appRefHash, progRef, approvalHash);
@@ -30,12 +29,10 @@ describe("ASMSRegistry", function () {
     const [matchesApproval] = await registry.verifyAnchor(3, appRefHash, 0, approvalHash);
     expect(matchesApproval).to.equal(true);
 
-    // Tampered hash fails verification
     const wrongHash = ethers.keccak256(ethers.toUtf8Bytes("tampered"));
     const [matchesWrong] = await registry.verifyAnchor(3, appRefHash, 0, wrongHash);
     expect(matchesWrong).to.equal(false);
 
-    // Officer anchors distribution batch, Admin records append-only correction
     const batchRef = ethers.keccak256(ethers.toUtf8Bytes("DST-2026-001"));
     const batchHash1 = ethers.keccak256(ethers.toUtf8Bytes("batch-v1"));
     const batchHash2 = ethers.keccak256(ethers.toUtf8Bytes("batch-v2-corrected"));

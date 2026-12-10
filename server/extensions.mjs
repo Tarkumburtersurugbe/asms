@@ -112,7 +112,6 @@ export function scanDuplicateCandidatesForFarmer(farmerId) {
 }
 
 export function registerExtensionRoutes(app, { requestUser, requireRole, enforceLimit }) {
-  // ── Standardised Location Metadata ─────────────────────────────────────────
   app.get("/api/meta/locations", (_req, res) => {
     const wards = db.prepare("SELECT code, name, lga, state, lat, lng FROM wards ORDER BY code ASC").all();
     const communities = db.prepare("SELECT id, ward_name AS ward, name FROM communities ORDER BY ward_name ASC, name ASC").all();
@@ -127,7 +126,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     });
   });
 
-  // ── Public Gateway Endpoints (Strictly Zero PII, No Test Data) ─────────────
   app.get("/api/public/overview", (_req, res) => {
     const realFarmerWhere = "COALESCE(is_test_record, 0) = 0";
     const totalFarmers = db.prepare(`SELECT COUNT(*) AS c FROM farmers WHERE ${realFarmerWhere}`).get().c;
@@ -265,7 +263,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     res.status(201).json({ ok: true });
   });
 
-  // ── Phase 1: Farmer Detail, Profile Editing, Duplicates & Import ───────────
   app.get("/api/admin/farmers/:id/detail", requestUser, requireRole("admin", "staff"), (req, res, next) => {
     try {
       const farmer = getFarmer(req.params.id);
@@ -462,7 +459,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
         WHERE id = ?
       `).run(nextStatus, req.auth.email, note, now, existing.id);
 
-      // Preserve history rather than deleting records when merged: suspend secondary record with audit note
       if (nextStatus === "Merged") {
         db.prepare("UPDATE farmers SET verification = 'Suspended', updated_at = ?, updated_by = ? WHERE id = ?")
           .run(now, req.auth.email, existing.matched_farmer_id);
@@ -630,7 +626,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     }
   });
 
-  // ── Phase 3: Multi-Farm & Crop/Livestock Management (Admin & Farmer) ──────
   app.get("/api/admin/farms", requestUser, requireRole("admin", "staff"), (req, res) => {
     const scope = getOfficerScope(req.auth);
     const rows = db.prepare(`
@@ -769,7 +764,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     res.status(201).json({ ok: true, id });
   });
 
-  // ── Phase 3: Cooperatives, Field Officers & Field Visits ──────────────────
   app.get("/api/admin/cooperatives", requestUser, requireRole("admin", "staff"), (_req, res) => {
     const rows = db.prepare(`
       SELECT c.*, (SELECT COUNT(*) FROM farmers f WHERE f.cooperative_id = c.id) AS linked_farmers
@@ -932,7 +926,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     }
   });
 
-  // ── Phase 2: Suppliers, Inventory, Stock Movements, Allocations & Collections
   app.get("/api/admin/suppliers", requestUser, requireRole("admin", "staff"), (_req, res) => {
     const rows = db.prepare("SELECT * FROM suppliers ORDER BY created_at DESC").all();
     res.json({
@@ -1291,7 +1284,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     }
   });
 
-  // ── Phase 3: Real DB Analytics & Reports ───────────────────────────────────
   app.get("/api/admin/analytics", requestUser, requireRole("admin", "staff"), (_req, res) => {
     const realWhere = "COALESCE(is_test_record, 0) = 0";
     const verificationCounts = db.prepare(`
@@ -1366,7 +1358,6 @@ export function registerExtensionRoutes(app, { requestUser, requireRole, enforce
     });
   });
 
-  // ── Phase 4: Moderated Marketplace (Farmer Submit + Admin Moderation) ───────
   app.get("/api/farmer/marketplace", requestUser, requireRole("farmer"), (req, res) => {
     const rows = db.prepare("SELECT * FROM marketplace_listings WHERE farmer_id = ? ORDER BY updated_at DESC").all(req.auth.farmer_id);
     res.json({

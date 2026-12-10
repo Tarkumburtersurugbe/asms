@@ -1,4 +1,3 @@
-// Standardised Ushongo Local Government Area (Benue State, Nigeria) wards, communities & reference data
 
 export const USHONGO_WARDS = [
   {

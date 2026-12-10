@@ -21,7 +21,6 @@ import type {
   WardMeta,
 } from "./data";
 
-// ─── 1. COMPLETE FARMER PROFILE DRAWER / MODAL ────────────────────────────────
 type FarmerDetailPayload = {
   farmer: Farmer;
   verifications: {
@@ -340,7 +339,6 @@ export function FarmerDetailModal({
   );
 }
 
-// ─── 2. DUPLICATE REVIEW QUEUE ────────────────────────────────────────────────
 export function DuplicateQueuePanel({
   isAdmin,
   onResolved,
@@ -429,7 +427,6 @@ export function DuplicateQueuePanel({
   );
 }
 
-// ─── 3. COOPERATIVES, FIELD OFFICERS & FIELD VISITS ───────────────────────────
 export function CooperativesAndOfficersPanel({
   farmers,
   wards,
@@ -650,7 +647,6 @@ export function CooperativesAndOfficersPanel({
   );
 }
 
-// ─── 4. INVENTORY & SUPPLIERS ─────────────────────────────────────────────────
 export function InventoryAndSuppliersPanel({
   wards,
   isAdmin,
@@ -882,7 +878,6 @@ export function InventoryAndSuppliersPanel({
   );
 }
 
-// ─── 5. ALLOCATIONS & PHYSICAL COLLECTIONS ────────────────────────────────────
 export function AllocationsPanel({
   beneficiaries,
   isAdmin,
@@ -1089,7 +1084,6 @@ export function AllocationsPanel({
   );
 }
 
-// ─── 6. MARKETPLACE MODERATION PANEL ──────────────────────────────────────────
 export function MarketplaceModerationPanel({ onToast }: { onToast: (msg: string) => void }) {
   const [listings, setListings] = useState<MarketplaceListing[]>([]);
   const [inquiries, setInquiries] = useState<MarketplaceInquiry[]>([]);
@@ -1176,7 +1170,6 @@ export function MarketplaceModerationPanel({ onToast }: { onToast: (msg: string)
   );
 }
 
-// ─── 7. ADMIN/STAFF SMS BROADCAST COMPOSER & CHANNEL DELIVERY LOG ────────────
 type SmsSendResult = {
   targetMode: string;
   targetedCount: number;

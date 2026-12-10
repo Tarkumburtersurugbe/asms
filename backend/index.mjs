@@ -605,7 +605,6 @@ app.post("/api/verify/email/send", async (req, res, next) => {
 
     if (!enforceLimit(req, res, "otp-send", 5, 15 * 60 * 1000)) return;
 
-    // Domain must have real mail servers — rejects fake/typo/disposable domains
     const domainCheck = await isEmailDomainReceivable(email);
     if (!domainCheck.receivable) {
       return res.status(400).json({ error: domainCheck.reason });
@@ -671,7 +670,6 @@ app.post("/api/verify/email/confirm", (req, res) => {
   res.json({ ok: true, email: record.email });
 });
 
-// ── Phone verification (SMS OTP) ─────────────────────────────────────────────
 app.post("/api/verify/phone/send", async (req, res, next) => {
   try {
     const { phone } = req.body ?? {};
@@ -1104,7 +1102,6 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
         emailBody: decisionText,
         idempotencyKey: `application_decision:${existing.reference}:${nextStage}`,
       }).catch((e) => {
-        // Delivery failure must never crash the approval — it is logged to notification_deliveries
         console.error(`[ASMS] notifyFarmer failed for ${existing.reference}:`, e?.message ?? e);
       })
       .catch((e) => { console.error("[ASMS] notifyFarmer failed:", e?.message ?? e); });

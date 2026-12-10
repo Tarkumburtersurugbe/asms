@@ -44,9 +44,6 @@ function stableJson(obj) {
   return JSON.stringify(obj, Object.keys(obj).sort());
 }
 
-/**
- * Builds canonical, zero-PII payloads for Ethereum anchoring.
- */
 export function buildCanonicalPayload(referenceType, referenceId) {
   if (referenceType === "Programme") {
     const row = db.prepare("SELECT name, category, period, status, beneficiary_limit FROM programmes WHERE name = ?").get(referenceId);
@@ -92,7 +89,6 @@ export function buildCanonicalPayload(referenceType, referenceId) {
   if (referenceType === "Beneficiary") {
     const row = db.prepare("SELECT id, application_reference, programme, approved, entitlement FROM beneficiaries WHERE id = ?").get(referenceId);
     if (!row) return null;
-    // Strictly zero PII — application reference hashed before hashing approval evidence
     const appRefHash = ethers.keccak256(ethers.toUtf8Bytes(`APP:${row.application_reference || row.id}`));
     const payload = {
       type: "BENEFICIARY_APPROVAL",

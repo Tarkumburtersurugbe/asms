@@ -767,7 +767,6 @@ app.post("/api/farmers/register", async (req, res, next) => {
   }
 });
 
-// ── Admin & Officer: Farmers ──────────────────────────────────────────────────
 app.get("/api/admin/farmers", requestUser, requireRole("admin", "staff"), (req, res) => {
   const scope = getOfficerScope(req.auth);
   const farmers = listFarmers().filter(
@@ -883,7 +882,6 @@ app.patch("/api/admin/farmers/:id/verification", requestUser, requireRole("admin
   }
 });
 
-// ── Admin: Staff Management ───────────────────────────────────────────────────
 app.get("/api/admin/staff", requestUser, requireRole("admin"), (_req, res) => {
   res.json({ staff: staffRows.all().map(mapStaff) });
 });
@@ -915,7 +913,6 @@ app.post("/api/admin/staff", requestUser, requireRole("admin"), async (req, res,
   }
 });
 
-// ── Programmes ────────────────────────────────────────────────────────────────
 app.get("/api/admin/programmes", requestUser, requireRole("admin", "staff"), (_req, res) => {
   res.json({ programmes: listProgrammes() });
 });
@@ -999,7 +996,6 @@ app.delete("/api/admin/programmes/:name", requestUser, requireRole("admin"), (re
   res.json({ ok: true, deleted: name });
 });
 
-// ── Applications (Admin & Officer) ────────────────────────────────────────────
 app.get("/api/admin/applications", requestUser, requireRole("admin", "staff"), (_req, res) => {
   res.json({ applications: getAdminApplicationRows.all().map(mapApplication) });
 });
@@ -1042,7 +1038,6 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
     const nextStage = req.body?.stage;
     if (!allowedStages.includes(nextStage)) return res.status(400).json({ error: "Unsupported application status." });
 
-    // Separation of duties per BR-004: officers review & recommend; LGA administrators make final Approved/Rejected/Waitlisted decisions
     if (req.auth.role === "staff" && ["Approved", "Rejected", "Waitlisted"].includes(nextStage)) {
       return res.status(403).json({ error: "Final approval, rejection, or waitlisting requires an LGA Administrator account. Recommend the application for decision instead." });
     }
@@ -1156,7 +1151,6 @@ app.patch("/api/admin/applications/:reference", requestUser, requireRole("admin"
   }
 });
 
-// ── Beneficiaries ─────────────────────────────────────────────────────────────
 app.get("/api/admin/beneficiaries", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const rows = db.prepare(`
     SELECT b.*, f.name AS farmer_name
@@ -1201,7 +1195,6 @@ app.patch("/api/admin/beneficiaries/:id", requestUser, requireRole("admin", "sta
   res.json({ beneficiary: mapBeneficiary(updated) });
 });
 
-// ── Distribution batches ──────────────────────────────────────────────────────
 app.get("/api/admin/distribution-batches", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM distribution_batches ORDER BY rowid DESC").all();
   res.json({ batches: rows.map(mapBatch) });
@@ -1259,7 +1252,6 @@ app.patch("/api/admin/distribution-batches/:id", requestUser, requireRole("admin
   }
 });
 
-// ── Budgets ───────────────────────────────────────────────────────────────────
 app.get("/api/admin/budgets", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM budgets ORDER BY rowid DESC").all();
   res.json({ budgets: rows.map(mapBudget) });
@@ -1344,7 +1336,6 @@ app.patch("/api/admin/budgets/:id", requestUser, requireRole("admin"), async (re
   }
 });
 
-// ── Complaints ────────────────────────────────────────────────────────────────
 app.get("/api/admin/complaints", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM complaints ORDER BY rowid DESC").all();
   res.json({ complaints: rows.map(mapComplaint) });
@@ -1417,7 +1408,6 @@ app.patch("/api/admin/complaints/:id", requestUser, requireRole("admin", "staff"
   res.json({ complaint: mapComplaint(db.prepare("SELECT * FROM complaints WHERE id = ?").get(existing.id)) });
 });
 
-// ── Notifications (Staff/Admin) ───────────────────────────────────────────────
 app.get("/api/admin/notifications", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM staff_notifications ORDER BY created_at DESC LIMIT 50").all();
   res.json({
@@ -1445,7 +1435,6 @@ app.patch("/api/admin/notifications/:id/read", requestUser, requireRole("admin",
   res.json({ ok: true });
 });
 
-// ── Audit log ─────────────────────────────────────────────────────────────────
 app.get("/api/admin/audit", requestUser, requireRole("admin"), (_req, res) => {
   const rows = db.prepare("SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 200").all();
   res.json({
@@ -1463,7 +1452,6 @@ app.get("/api/admin/audit", requestUser, requireRole("admin"), (_req, res) => {
   });
 });
 
-// ── Dashboard summary (Official figures exclude test/demo records) ───────────
 app.get("/api/admin/summary", requestUser, requireRole("admin", "staff"), (_req, res) => {
   const totalFarmers = db.prepare("SELECT COUNT(*) as count FROM farmers WHERE COALESCE(is_test_record, 0) = 0").get().count;
   const verifiedFarmers = db.prepare("SELECT COUNT(*) as count FROM farmers WHERE COALESCE(is_test_record, 0) = 0 AND verification = 'Verified'").get().count;
@@ -1474,7 +1462,6 @@ app.get("/api/admin/summary", requestUser, requireRole("admin", "staff"), (_req,
   res.json({ totalFarmers, verifiedFarmers, totalApplications, pendingApplications, approvedApplications, activeProgrammes });
 });
 
-// ── Admin Uploads & Farmer Notices ────────────────────────────────────────────
 const allowedUploadMimeTypes = new Map([
   ["application/pdf", ".pdf"],
   ["image/png", ".png"],
@@ -1601,7 +1588,6 @@ app.get("/api/uploads/:id/download", requestUser, requireRole("admin", "staff", 
   res.sendFile(filePath);
 });
 
-// ── Ethereum Blockchain Verification Endpoints ────────────────────────────────
 app.get("/api/admin/blockchain", requestUser, requireRole("admin", "staff"), (_req, res) => {
   res.json(getBlockchainOverview());
 });
@@ -1645,7 +1631,6 @@ app.post("/api/admin/blockchain/verify", requestUser, requireRole("admin", "staf
   }
 });
 
-// ── Farmer Portal Endpoints ───────────────────────────────────────────────────
 app.get("/api/farmer/dashboard", requestUser, requireRole("farmer"), (req, res) => {
   const farmer = getFarmer(req.auth.farmer_id);
   if (!farmer) return res.status(404).json({ error: "Farmer profile was not found." });

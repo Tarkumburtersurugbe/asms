@@ -572,7 +572,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   font-size: 14px !important;
 }
 
-/* ── AUTH SCREENS (Responsive Flex Column — Original ASMS Harvest Green) ── */
 .auth-screen {
   min-height: 100vh;
   display: flex;
@@ -678,7 +677,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
 .auth-footer { color: #7e8b81; font-size: 10px; text-align: center; }
 .auth-loading { min-height: 100vh; display: grid; place-items: center; color: #36503e; background: #f5f7f5; font: 600 13px "DM Sans", sans-serif; }
 
-/* ── RESPONSIVE ENHANCEMENTS PRESERVING ORIGINAL ASMS STYLE ──────────────── */
 .heading-actions { flex-wrap: wrap; }
 .list-toolbar { flex-wrap: wrap; gap: 10px; }
 .pagination { flex-wrap: wrap; gap: 8px; padding: 8px 16px; }
@@ -797,7 +795,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   font-weight: 700;
 }
 
-/* ── FARMER PORTAL SIDEBAR SHELL, LOGOUT & OTP ──────────────────────────────── */
 .farmer-portal-shell {
   display: flex;
   min-height: 100vh;
@@ -1113,7 +1110,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   .portal-header { position: relative; flex-wrap: wrap; gap: 10px; }
 }
 
-/* ── SHARED EXTENSION LAYOUTS, ANALYTICS, MAP, DOSSIER & MODALS ──────────── */
 .tabular-nums { font-variant-numeric: tabular-nums; }
 .ext-stack { display: flex; flex-direction: column; gap: 16px; }
 .ext-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1247,7 +1243,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   font-weight: 700;
 }
 
-/* ── MAP SPLIT LAYOUT & LEAFLET CONTAINER ─────────────────────────────────── */
 .map-split-layout {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
@@ -1277,7 +1272,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   font-size: 12px;
 }
 
-/* ── REPORTS GRID & MODAL DIALOG VARIANTS ─────────────────────────────────── */
 .reports-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1354,7 +1348,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   .modal-row { grid-template-columns: 1fr; }
 }
 
-/* ── BENADAMS-INSPIRED PUBLIC GATEWAY (.gw-*) ────────────────────────────── */
 .gw-shell {
   --gw-forest: #123c26;
   --gw-forest-deep: #0c2b1b;
@@ -1686,7 +1679,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
 .gw-kpi-card small { font-size: 12px; color: #637868; line-height: 1.4; }
 .gw-data-note { margin-top: 14px; font-size: 12px; color: var(--gw-muted); }
 
-/* Restructured Pillars of Ushongo Agri-Strategy */
 .gw-strategy-intro {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
@@ -1799,7 +1791,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
 }
 .gw-pillar-card .gw-inline-action { margin-top: auto; }
 
-/* Programmes & Ward Snapshot */
 .gw-two-col-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .gw-info-box {
   padding: 22px;
@@ -1874,7 +1865,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   background: var(--gw-emerald);
 }
 
-/* Stakeholder Pathways */
 .gw-pathways-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1907,7 +1897,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
 .gw-pathway-card p { font-size: 13px; color: var(--gw-muted); line-height: 1.6; }
 .gw-pathway-card .gw-inline-action { margin-top: auto; }
 
-/* Marketplace Showcase & Public Browser */
 .gw-market-showcase {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
@@ -2149,7 +2138,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
 .gw-footer-col button:hover { color: #ffffff; text-decoration: underline; }
 .gw-footer-note { font-size: 11px; color: #9cb8a4; line-height: 1.5; margin-top: 4px; }
 
-/* Admin SMS Broadcast Composer */
 .sms-composer-form { padding: 18px 20px 20px; }
 .sms-composer-grid {
   display: grid;
@@ -2230,7 +2218,6 @@ td { padding: 10px; border-top: 1px solid #f0f2f0; color: #667168; font-size: 9p
   .gw-nav-link::after { transition: none; }
 }
 
-/* ── PASSWORD VISIBILITY TOGGLE ────────────────────────────────────────────── */
 .password-field-wrap {
   position: relative;
   display: flex;

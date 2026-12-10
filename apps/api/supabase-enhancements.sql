@@ -1,7 +1,4 @@
--- Safe, additive PostgreSQL / Supabase migration for ASMS Ushongo LGA Enhancement Plan
--- Run only after taking a database backup. Does not drop or overwrite existing tables.
 
--- 1. Standardised Wards & Communities
 CREATE TABLE IF NOT EXISTS public.wards (
   code TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -11,7 +8,6 @@ CREATE TABLE IF NOT EXISTS public.wards (
   lng NUMERIC(9, 6) NOT NULL
 );
 
--- 2. Cooperatives & Field Officers
 CREATE TABLE IF NOT EXISTS public.cooperatives (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code TEXT NOT NULL UNIQUE,
@@ -51,13 +47,11 @@ CREATE TABLE IF NOT EXISTS public.field_visits (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 3. Additive columns on farmers
 ALTER TABLE IF EXISTS public.farmers ADD COLUMN IF NOT EXISTS ward TEXT;
 ALTER TABLE IF EXISTS public.farmers ADD COLUMN IF NOT EXISTS registration_source TEXT DEFAULT 'self-registration';
 ALTER TABLE IF EXISTS public.farmers ADD COLUMN IF NOT EXISTS cooperative_id UUID;
 ALTER TABLE IF EXISTS public.farmers ADD COLUMN IF NOT EXISTS is_test_record BOOLEAN NOT NULL DEFAULT false;
 
--- 4. Duplicate review queue
 CREATE TABLE IF NOT EXISTS public.duplicate_candidates (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id TEXT NOT NULL,
@@ -72,7 +66,6 @@ CREATE TABLE IF NOT EXISTS public.duplicate_candidates (
   UNIQUE(farmer_id, matched_farmer_id)
 );
 
--- 5. Suppliers, Inventory & Stock Movements
 CREATE TABLE IF NOT EXISTS public.suppliers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL UNIQUE,
@@ -115,7 +108,6 @@ CREATE TABLE IF NOT EXISTS public.inventory_movements (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 6. Allocations & Physical Collection Records
 CREATE TABLE IF NOT EXISTS public.allocations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   beneficiary_id TEXT NOT NULL,
@@ -151,7 +143,6 @@ CREATE TABLE IF NOT EXISTS public.collection_records (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 7. Moderated Marketplace (Public views expose approved listings only; zero private farmer PII)
 CREATE TABLE IF NOT EXISTS public.marketplace_listings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   farmer_id TEXT NOT NULL,
@@ -173,7 +164,6 @@ CREATE TABLE IF NOT EXISTS public.marketplace_listings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 8. Row Level Security (RLS) Baseline Policies
 ALTER TABLE public.cooperatives ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.field_officers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.field_visits ENABLE ROW LEVEL SECURITY;
@@ -185,13 +175,11 @@ ALTER TABLE public.allocations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.collection_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.marketplace_listings ENABLE ROW LEVEL SECURITY;
 
--- Public marketplace read policy: strictly approved, non-PII listings
 DROP POLICY IF EXISTS public_read_approved_listings ON public.marketplace_listings;
 CREATE POLICY public_read_approved_listings
   ON public.marketplace_listings FOR SELECT
   USING (moderation_status = 'Approved');
 
--- 9. Email OTP codes for farmer registration verification
 CREATE TABLE IF NOT EXISTS public.email_otps (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT NOT NULL,

@@ -209,7 +209,6 @@ async function sendEmailViaActiveProvider({ to, subject, text, html }) {
   return info.messageId || null;
 }
 
-// Sanitize SMS messages so private PII or subsidy values are never exposed on shared phones
 export function buildSafeSmsBody(subject, templateType) {
   if (templateType === "application_update") {
     return `ASMS Ushongo: ${subject}. Sign in at the ASMS Farmer Portal or visit your ward office for details.`;
@@ -268,7 +267,6 @@ function getOfficerWardScope(auth) {
 }
 
 async function sendViaConfiguredSmsProvider(e164, smsText) {
-  // 1. Termii Nigeria GSM (works across MTN, Airtel, Glo, 9mobile basic feature phones)
   if (process.env.TERMII_API_KEY) {
     const recipient = e164.replace(/^\+/, "");
     const response = await fetch("https://api.ng.termii.com/api/sms/send", {
@@ -290,7 +288,6 @@ async function sendViaConfiguredSmsProvider(e164, smsText) {
     return { status: "accepted", providerRef: payload.message_id || payload.message_id_str || null, errorMessage: null };
   }
 
-  // 2. Africa's Talking Nigeria GSM
   if (process.env.AFRICASTALKING_API_KEY && process.env.AFRICASTALKING_USERNAME) {
     const params = new URLSearchParams({
       username: process.env.AFRICASTALKING_USERNAME,
@@ -317,7 +314,6 @@ async function sendViaConfiguredSmsProvider(e164, smsText) {
     return { status: "accepted", providerRef: firstRecipient?.messageId || null, errorMessage: null };
   }
 
-  // 3. Twilio GSM
   const sid = process.env.TWILIO_ACCOUNT_SID;
   const token = process.env.TWILIO_AUTH_TOKEN;
   const from = process.env.TWILIO_FROM_NUMBER;

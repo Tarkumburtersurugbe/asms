@@ -236,8 +236,6 @@ try {
   // Ignore busy_timeout errors on drivers that do not require it
 }
 
-// Upgrade legacy notification delivery rows before indexes are created from the
-// current schema.
 const notificationDeliveryColumns = [
   "ALTER TABLE notification_deliveries ADD COLUMN farmer_id TEXT REFERENCES farmers(id) ON DELETE SET NULL",
   "ALTER TABLE notification_deliveries ADD COLUMN recipient TEXT NOT NULL DEFAULT ''",
@@ -763,7 +761,6 @@ if (fs.existsSync(databasePath)) {
   }
 }
 
-// Safe additive migrations for pre-existing SQLite databases
 const applicationMigrations = [
   "ALTER TABLE applications ADD COLUMN decision_reason TEXT",
   "ALTER TABLE applications ADD COLUMN reviewed_by TEXT",
@@ -792,7 +789,6 @@ for (const stmt of applicationMigrations) {
   }
 }
 
-// Allow nullable user emails for rural/assisted farmer profiles when needed
 try {
   const usersInfo = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
   if (usersInfo?.sql && usersInfo.sql.includes("email TEXT UNIQUE")) {
@@ -802,7 +798,6 @@ try {
   // Ignore schema introspection issues
 }
 
-// Migrate applications table CHECK constraint if older schema lacked 'Recommended'
 try {
   const tableInfo = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'").get();
   if (tableInfo?.sql && !tableInfo.sql.includes("'Recommended'")) {
@@ -835,7 +830,6 @@ try {
   // Already migrated
 }
 
-// Seed standardised Ushongo LGA wards and communities (reference master data, zero fabricated farmer records)
 const wardCount = db.prepare("SELECT COUNT(*) AS count FROM wards").get().count;
 if (wardCount === 0) {
   const insertWard = db.prepare("INSERT OR IGNORE INTO wards (code, name, lga, state, lat, lng) VALUES (?, ?, 'Ushongo', 'Benue', ?, ?)");
@@ -848,7 +842,6 @@ if (wardCount === 0) {
   }
 }
 
-// Backfill ward and initial farm row for any pre-existing farmer lacking a farm record
 const existingFarmersWithoutFarms = db.prepare(`
   SELECT f.* FROM farmers f
   WHERE NOT EXISTS (SELECT 1 FROM farms fm WHERE fm.farmer_id = f.id)
@@ -879,7 +872,6 @@ for (const row of existingFarmersWithoutFarms) {
   );
 }
 
-// Seed default programmes once if table is empty
 const programmeCount = db.prepare("SELECT COUNT(*) AS count FROM programmes").get().count;
 if (programmeCount === 0) {
   const now = new Date().toISOString();
@@ -922,7 +914,6 @@ if (programmeCount === 0) {
   );
 }
 
-// Ensure any existing Approved applications have matching beneficiary rows
 const unlinkedApproved = db.prepare(`
   SELECT a.reference, a.farmer_id, a.programme, a.submitted
   FROM applications a

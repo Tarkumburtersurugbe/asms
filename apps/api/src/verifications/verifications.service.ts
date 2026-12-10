@@ -12,7 +12,6 @@ export class VerificationsService {
     const verification = await this.prisma.farmerVerification.create({
       data: { farmerId, officerId, verificationType: body.verificationType, status: body.status, notes: body.notes, evidenceRefs: body.evidenceRefs || [], rejectionReason: body.rejectionReason },
     });
-    // Update farmer's overall verification status
     await this.prisma.farmer.update({ where: { id: farmerId }, data: { verificationStatus: body.status } });
     return verification;
   }

@@ -1,8 +1,3 @@
-// ── SMS provider (Termii — Nigerian SMS gateway) ────────────────────────────
-// Configure via .env:
-//   TERMII_API_KEY=your-key       (from https://termii.com — free tier available)
-//   TERMII_SENDER_ID=ASMS
-// Without the key, phone OTP cannot be delivered (no bypass).
 
 const API_BASE = "https://api.ng.termii.com/api";
 

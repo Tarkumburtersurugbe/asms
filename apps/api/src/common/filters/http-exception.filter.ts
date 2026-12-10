@@ -26,7 +26,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message = typeof res === 'string' ? res : (res as any).message || message;
       if (Array.isArray(message)) message = message[0];
     } else {
-      // Prisma unique constraint
       if ((exception as any)?.code === 'P2002') {
         status = HttpStatus.CONFLICT;
         message = 'A record with these details already exists.';

@@ -212,7 +212,6 @@ export default function PublicGateway({
 
   return (
     <div className="gw-shell">
-      {/* Strict 3-Zone Top Bar */}
       <header className="gw-topbar">
         <div className="gw-topbar-inner">
           <a
@@ -269,7 +268,6 @@ export default function PublicGateway({
 
       {page === "home" && (
         <main>
-          {/* 1. Full-Bleed Benue Harvest Hero */}
           <section className="gw-hero">
             <img
               src={heroImg}
@@ -295,7 +293,6 @@ export default function PublicGateway({
             </div>
           </section>
 
-          {/* 2. Live Database Transparency Summary */}
           <section className="gw-band gw-band-cream">
             <div className="gw-container">
               <div className="gw-section-head gw-section-head-split">
@@ -346,7 +343,6 @@ export default function PublicGateway({
             </div>
           </section>
 
-          {/* 3. Restructured Pillars of Ushongo Agri-Strategy */}
           <section className="gw-band">
             <div className="gw-container">
               <div className="gw-strategy-intro">
@@ -402,7 +398,6 @@ export default function PublicGateway({
             </div>
           </section>
 
-          {/* 4. Live Programmes & Ward Coverage Snapshot */}
           <section className="gw-band gw-band-cream">
             <div className="gw-container">
               <div className="gw-section-head gw-section-head-split">
@@ -481,7 +476,6 @@ export default function PublicGateway({
             </div>
           </section>
 
-          {/* 5. Stakeholder Pathways */}
           <section className="gw-band">
             <div className="gw-container">
               <div className="gw-section-head">
@@ -518,7 +512,6 @@ export default function PublicGateway({
             </div>
           </section>
 
-          {/* 6. Featured Moderated Marketplace Strip */}
           <section className="gw-band gw-band-cream">
             <div className="gw-container">
               <div className="gw-section-head gw-section-head-split">

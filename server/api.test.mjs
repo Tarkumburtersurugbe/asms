@@ -110,7 +110,6 @@ test("migrates existing notification deliveries to the current schema", () => {
 });
 
 test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, inventory, allocations, collections, analytics & marketplace)", async () => {
-  // 1. Setup initial LGA Administrator
   const setupRes = await api("/api/auth/setup-admin", {
     method: "POST",
     body: {
@@ -123,7 +122,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   const adminCookie = setupRes.cookie;
   assert.ok(adminCookie, "Admin session cookie should be set");
 
-  // 2. Farmer self-registration with Email OTP -> missing/wrong OTP fails, valid OTP returns unique Farmer ID
   const missingOtpReg = await api("/api/farmers/register", {
     method: "POST",
     body: {
@@ -214,17 +212,14 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   const farmer2 = farmer2Reg.data.farmer;
   const farmer2Cookie = farmer2Reg.cookie;
 
-  // 3. Farmer privacy & RBAC enforcement: farmers cannot access admin registry or other farmer endpoints
   const forbiddenAdmin = await api("/api/admin/farmers", { cookie: farmer1Cookie });
   assert.equal(forbiddenAdmin.status, 403);
 
-  // Farmer 1 owns only their farm parcel; check /api/farmer/farms
   const f1Farms = await api("/api/farmer/farms", { cookie: farmer1Cookie });
   assert.equal(f1Farms.status, 200);
   assert.equal(f1Farms.data.farms.length, 1);
   assert.equal(f1Farms.data.farms[0].ward, "Lessel");
 
-  // 4. Duplicate candidate detection without deleting records (assisted registration with same name)
   const dupFarmerRes = await api("/api/admin/farmers", {
     method: "POST",
     cookie: adminCookie,
@@ -246,7 +241,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.ok(dupListRes.data.duplicates.length >= 1, "Duplicate name candidate should be flagged for review");
   assert.equal(dupListRes.data.duplicates[0].status, "Pending Review");
 
-  // 5. Create ward-restricted field officer (assigned ONLY to Lessel ward)
   const createStaffRes = await api("/api/admin/staff", {
     method: "POST",
     cookie: adminCookie,
@@ -290,7 +284,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(changeStaffPw.status, 200);
 
-  // Officer CAN view Lessel farmers but gets 403 verifying Ikov farmer
   const officerFarmers = await api("/api/admin/farmers", { cookie: staffCookie });
   assert.equal(officerFarmers.status, 200);
   assert.ok(officerFarmers.data.farmers.every((f) => f.ward === "Lessel"));
@@ -302,7 +295,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(crossWardVerify.status, 403);
 
-  // Officer CAN verify Farmer 1 (Lessel ward), and history records verifier & timestamp
   const verifyF1 = await api(`/api/admin/farmers/${farmer1.id}/verification`, {
     method: "PATCH",
     cookie: staffCookie,
@@ -323,7 +315,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(f1Detail.data.verifications[0].officerEmail, "officer.lessel@asms.test");
   assert.equal(f1Detail.data.verifications[0].status, "Verified");
 
-  // 6. Test/Demo record excluded from official totals
   const testFarmerRes = await api("/api/admin/farmers", {
     method: "POST",
     cookie: adminCookie,
@@ -345,7 +336,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(analyticsRes.status, 200);
   assert.equal(analyticsRes.data.testRecordsExcluded, 1);
 
-  // Public overview exposes zero PII and excludes test record (totalFarmers = 3 real farmers, not 4)
   const publicOverview = await api("/api/public/overview");
   assert.equal(publicOverview.status, 200);
   assert.equal(publicOverview.data.totals.totalFarmers, 3);
@@ -354,7 +344,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.ok(!publicJson.includes("08031234567"), "Public overview must never expose farmer phone numbers");
   assert.ok(!publicJson.includes("terseer.bem@asms.test"), "Public overview must never expose farmer emails");
 
-  // 7. Programme creation, application workflow, separation of approval vs collection
   const progRes = await api("/api/admin/programmes", {
     method: "POST",
     cookie: adminCookie,
@@ -381,7 +370,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(applyRes.status, 201);
   const appRef = applyRes.data.application.reference;
 
-  // Staff officer cannot perform final approval (separation of duties)
   const staffApproveAttempt = await api(`/api/admin/applications/${appRef}`, {
     method: "PATCH",
     cookie: staffCookie,
@@ -389,7 +377,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(staffApproveAttempt.status, 403);
 
-  // Admin approves application -> beneficiary created, NOT marked physically collected
   const adminApprove = await api(`/api/admin/applications/${appRef}`, {
     method: "PATCH",
     cookie: adminCookie,
@@ -400,7 +387,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.notEqual(adminApprove.data.beneficiary.distribution, "Received");
   const beneficiaryId = adminApprove.data.beneficiary.id;
 
-  // 8. Inventory control, stock-overage check, allocation, and separate collection receipt
   const invRes = await api("/api/admin/inventory", {
     method: "POST",
     cookie: adminCookie,
@@ -417,7 +403,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(invRes.status, 201);
   const inventoryId = invRes.data.id;
 
-  // Allocation exceeding stock without override fails with 409
   const overAlloc = await api("/api/admin/allocations", {
     method: "POST",
     cookie: adminCookie,
@@ -431,7 +416,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(overAlloc.status, 409);
 
-  // Valid allocation within stock succeeds and starts in Pending collection state
   const validAlloc = await api("/api/admin/allocations", {
     method: "POST",
     cookie: adminCookie,
@@ -446,7 +430,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(validAlloc.status, 201);
   const allocationId = validAlloc.data.id;
 
-  // Record partial collection first, then final collection with receipt reference
   const partialCol = await api(`/api/admin/allocations/${allocationId}/collections`, {
     method: "POST",
     cookie: adminCookie,
@@ -475,8 +458,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(finalCol.status, 201);
 
-  // 9. Moderated Marketplace & Zero-PII Public Visibility
-  // Unverified farmer 2 cannot submit marketplace listing
   const unverifiedMarket = await api("/api/farmer/marketplace", {
     method: "POST",
     cookie: farmer2Cookie,
@@ -491,7 +472,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(unverifiedMarket.status, 403);
 
-  // Verified farmer 1 submits listing -> starts Pending Review, hidden from public endpoint
   const f1Listing = await api("/api/farmer/marketplace", {
     method: "POST",
     cookie: farmer1Cookie,
@@ -525,7 +505,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.ok(!marketText.includes("08031234567"), "Public marketplace listing must not expose private phone");
   assert.ok(!marketText.includes("terseer.bem@asms.test"), "Public marketplace listing must not expose private email");
 
-  // 10. Batch import preview & commit (with duplicate flag check)
   const importPreview = await api("/api/admin/farmers/import/preview", {
     method: "POST",
     cookie: adminCookie,
@@ -566,7 +545,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(importCommit.status, 201);
   assert.equal(importCommit.data.importedCount, 1);
 
-  // Public buyer inquiry on approved listing
   const buyerInquiry = await api(`/api/public/marketplace/${listingId}/inquiries`, {
     method: "POST",
     body: {
@@ -578,8 +556,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(buyerInquiry.status, 201);
 
-  // 11. Admin & Ward-Scoped SMS Dispatch to Farmers (with privacy filter & audit logging)
-  // Sensitive BVN/ID strings blocked from SMS body
   const sensitiveSmsAttempt = await api("/api/admin/notifications/send-sms", {
     method: "POST",
     cookie: adminCookie,
@@ -592,7 +568,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(sensitiveSmsAttempt.status, 400);
 
-  // Ward-restricted field officer (Lessel only) cannot broadcast LGA-wide or to Ikov farmer
   const officerAllSmsDenied = await api("/api/admin/notifications/send-sms", {
     method: "POST",
     cookie: staffCookie,
@@ -616,7 +591,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   });
   assert.equal(officerCrossWardSmsDenied.status, 403);
 
-  // Admin sends SMS to Lessel ward farmers (excludes test records)
   const adminWardSms = await api("/api/admin/notifications/send-sms", {
     method: "POST",
     cookie: adminCookie,
@@ -634,7 +608,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(adminWardSms.data.simulatedCount, 2);
   assert.match(adminWardSms.data.smsPreview, /^ASMS Ushongo: NPK Fertiliser Pickup Window/);
 
-  // Target ONLY farmers without email / internet (dupFarmer & batch-imported farmer have no email)
   const offlineSms = await api("/api/admin/notifications/send-sms", {
     method: "POST",
     cookie: adminCookie,
@@ -647,7 +620,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(offlineSms.status, 200);
   assert.equal(offlineSms.data.targetedCount, 2);
 
-  // Admin test phone SMS works; staff test_phone is rejected with 403
   const staffTestPhoneDenied = await api("/api/admin/notifications/send-sms", {
     method: "POST",
     cookie: staffCookie,
@@ -679,7 +651,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.ok(deliveriesRes.data.deliveries.some((d) => d.channel === "sms" && d.subject.includes("Profile registered")));
   assert.ok(deliveriesRes.data.deliveries.some((d) => d.channel === "sms" && d.subject.includes("NPK 15-15-15 Fertiliser")));
 
-  // 12. Real Email Domain Validation on OTP Request & Cooperative Sequential Code / 409 Fix
   const fakeEmailOtp = await api("/api/farmers/register/request-otp", {
     method: "POST",
     body: { name: "Fake Domain Farmer", email: "farmer@mailinator.com", phone: "08039990001" },
@@ -734,7 +705,6 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(coop2.status, 201);
   assert.notEqual(coop2.data.code, coop1.data.code);
 
-  // Audit logs exist for major administrative actions
   const auditRes = await api("/api/admin/audit", { cookie: adminCookie });
   assert.equal(auditRes.status, 200);
   assert.ok(auditRes.data.entries.some((l) => l.action === "UPDATE_VERIFICATION"));

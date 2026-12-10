@@ -1,5 +1,3 @@
-// ASMS — Agricultural Subsidy Management System
-// Prisma schema targeting Supabase PostgreSQL
 
 generator client {
   provider = "prisma-client-js"
@@ -11,7 +9,6 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-// ─── ENUMS ───────────────────────────────────────────────────────────────────
 
 enum UserRole {
   SUPER_ADMIN
@@ -147,7 +144,6 @@ enum AuditAction {
   PASSWORD_CHANGE
 }
 
-// ─── GEOGRAPHY ───────────────────────────────────────────────────────────────
 
 model State {
   id        String   @id @default(uuid())
@@ -197,7 +193,6 @@ model Community {
   @@map("communities")
 }
 
-// ─── USERS & AUTH ────────────────────────────────────────────────────────────
 
 model User {
   id                 String        @id @default(uuid())
@@ -261,10 +256,9 @@ model StaffAssignment {
   @@map("staff_assignments")
 }
 
-// ─── FARMERS ─────────────────────────────────────────────────────────────────
 
 model Farmer {
-  id               String             @id // e.g. ASMS-USH-000001
+  id               String             @id
   userId           String             @unique
   communityId      String?
   name             String
@@ -349,7 +343,6 @@ model FarmerVerification {
   @@map("farmer_verifications")
 }
 
-// ─── PROGRAMMES ──────────────────────────────────────────────────────────────
 
 model Programme {
   id               String          @id @default(uuid())
@@ -408,11 +401,10 @@ model SubsidyItem {
   @@map("subsidy_items")
 }
 
-// ─── APPLICATIONS & APPROVALS ────────────────────────────────────────────────
 
 model Application {
   id           String            @id @default(uuid())
-  reference    String            @unique // e.g. APP-2026-0001
+  reference    String            @unique
   farmerId     String
   programmeId  String
   status       ApplicationStatus @default(DRAFT)
@@ -479,7 +471,6 @@ model ApplicationStatusHistory {
   @@map("application_status_history")
 }
 
-// ─── BENEFICIARIES ───────────────────────────────────────────────────────────
 
 model Beneficiary {
   id            String            @id @default(uuid())
@@ -499,12 +490,11 @@ model Beneficiary {
   @@map("beneficiaries")
 }
 
-// ─── BUDGETS & ALLOCATIONS ───────────────────────────────────────────────────
 
 model Budget {
   id               String   @id @default(uuid())
   programmeId      String
-  totalAmountKobo  BigInt   // stored in kobo (smallest unit) to avoid float
+  totalAmountKobo  BigInt
   currency         String   @default("NGN")
   financialYear    Int
   approvingAuthority String
@@ -539,7 +529,6 @@ model LgaAllocation {
   @@map("lga_allocations")
 }
 
-// ─── DISTRIBUTION ─────────────────────────────────────────────────────────────
 
 model DistributionBatch {
   id          String             @id @default(uuid())
@@ -583,7 +572,6 @@ model DistributionRecord {
   @@map("distribution_records")
 }
 
-// ─── COMPLAINTS ──────────────────────────────────────────────────────────────
 
 model Complaint {
   id          String            @id @default(uuid())
@@ -633,7 +621,6 @@ model ComplaintAction {
   @@map("complaint_actions")
 }
 
-// ─── NOTIFICATIONS ───────────────────────────────────────────────────────────
 
 model Notification {
   id        String              @id @default(uuid())
@@ -654,7 +641,6 @@ model Notification {
   @@map("notifications")
 }
 
-// ─── AUDIT LOGS ──────────────────────────────────────────────────────────────
 
 model AuditLog {
   id           String      @id @default(uuid())
@@ -675,11 +661,10 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-// ─── BLOCKCHAIN ──────────────────────────────────────────────────────────────
 
 model BlockchainNetwork {
   id          String   @id @default(uuid())
-  name        String   @unique // e.g. "Polygon Amoy"
+  name        String   @unique
   chainId     Int      @unique
   rpcUrl      String
   explorerUrl String?
@@ -768,7 +753,6 @@ model BlockchainAnchor {
   verifiedAt      DateTime?
   createdAt       DateTime @default(now())
 
-  // typed links for referential integrity
   programmeId    String?
   allocationId   String?
   applicationDecisionId String?
@@ -780,7 +764,6 @@ model BlockchainAnchor {
   allocation          LgaAllocation?         @relation(fields: [allocationId], references: [id])
   applicationDecision ApplicationDecision?   @relation(fields: [applicationDecisionId], references: [id])
   distributionBatch   DistributionBatch?     @relation(fields: [distributionBatchId], references: [id])
-  // referenceId is a polymorphic string key — Application/Beneficiary/Budget links resolved in application logic
 
   @@unique([referenceType, referenceId, recordVersion])
   @@index([referenceType, referenceId])
@@ -791,7 +774,7 @@ model BlockchainVerificationCheck {
   id              String   @id @default(uuid())
   referenceType   String
   referenceId     String
-  result          String   // VERIFIED | MISMATCH | ANCHOR_NOT_FOUND | TX_PENDING | TX_FAILED | UNAVAILABLE
+  result          String
   details         String?
   checkedBy       String?
   checkedAt       DateTime @default(now())
