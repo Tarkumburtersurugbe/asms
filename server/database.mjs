@@ -1,13 +1,27 @@
 import "dotenv/config";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import { USHONGO_WARDS, findWardByCommunityOrName } from "./ushongoData.mjs";
 
-const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
-const defaultDbPath = isVercel ? "/tmp/asms-data/asms.sqlite" : "server/data/asms.sqlite";
-const databasePath = path.resolve(process.env.ASMS_DB_PATH || defaultDbPath);
+const workingDirectory = process.cwd();
+const isVercel = Boolean(
+  process.env.VERCEL
+  || process.env.VERCEL_ENV
+  || process.env.VERCEL_URL
+  || process.env.NOW_REGION
+  || workingDirectory === "/var/task"
+  || workingDirectory.startsWith("/var/task/"),
+);
+const defaultDbPath = isVercel ? path.join(tmpdir(), "asms-data", "asms.sqlite") : "server/data/asms.sqlite";
+const configuredDbPath = process.env.ASMS_DB_PATH;
+const databasePath = path.resolve(
+  isVercel && configuredDbPath && !path.isAbsolute(configuredDbPath)
+    ? path.join(tmpdir(), "asms-data", configuredDbPath)
+    : configuredDbPath || defaultDbPath,
+);
 export const uploadDirectory = path.resolve(path.dirname(databasePath), "uploads");
 fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
 fs.mkdirSync(uploadDirectory, { recursive: true, mode: 0o700 });
