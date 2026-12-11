@@ -8,7 +8,6 @@ import test, { after, before } from "node:test";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "asms-api-test-"));
 process.env.ASMS_DB_PATH = path.join(tempDir, "asms-test.sqlite");
 process.env.NODE_ENV = "test";
-process.env.ASMS_DISABLE_EMAIL_OTP = "false";
 
 const legacyDb = new Database(process.env.ASMS_DB_PATH);
 legacyDb.exec(`
@@ -122,54 +121,18 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   const adminCookie = setupRes.cookie;
   assert.ok(adminCookie, "Admin session cookie should be set");
 
-  const missingOtpReg = await api("/api/farmers/register", {
-    method: "POST",
-    body: {
-      name: "Terseer Bem",
-      email: "terseer.bem@asms.test",
-      phone: "08031234567",
-      ward: "Lessel",
-      community: "Lessel Town",
-      farmSize: 2.5,
-      farmingType: "Crop farming",
-      crops: ["Yam", "Cassava"],
-      registrationSource: "self-registration",
-      password: "farm26",
-    },
-  });
-  assert.equal(missingOtpReg.status, 400);
-
-  const otp1Req = await api("/api/farmers/register/request-otp", {
+  const otpRequest = await api("/api/farmers/register/request-otp", {
     method: "POST",
     body: { name: "Terseer Bem", email: "terseer.bem@asms.test", phone: "08031234567" },
   });
-  assert.equal(otp1Req.status, 200);
-  assert.match(otp1Req.data.devOtp, /^\d{6}$/);
-
-  const wrongOtpReg = await api("/api/farmers/register", {
-    method: "POST",
-    body: {
-      name: "Terseer Bem",
-      email: "terseer.bem@asms.test",
-      otpCode: "000000",
-      phone: "08031234567",
-      ward: "Lessel",
-      community: "Lessel Town",
-      farmSize: 2.5,
-      farmingType: "Crop farming",
-      crops: ["Yam", "Cassava"],
-      registrationSource: "self-registration",
-      password: "farm26",
-    },
-  });
-  assert.equal(wrongOtpReg.status, 400);
+  assert.equal(otpRequest.status, 200);
+  assert.equal(otpRequest.data.emailOtpRequired, false);
 
   const farmer1Reg = await api("/api/farmers/register", {
     method: "POST",
     body: {
       name: "Terseer Bem",
       email: "terseer.bem@asms.test",
-      otpCode: otp1Req.data.devOtp,
       phone: "08031234567",
       ward: "Lessel",
       community: "Lessel Town",
@@ -186,18 +149,11 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.equal(farmer1.verification, "Not verified");
   const farmer1Cookie = farmer1Reg.cookie;
 
-  const otp2Req = await api("/api/farmers/register/request-otp", {
-    method: "POST",
-    body: { name: "Dooshima Akaahan", email: "dooshima@asms.test", phone: "08059876543" },
-  });
-  assert.equal(otp2Req.status, 200);
-
   const farmer2Reg = await api("/api/farmers/register", {
     method: "POST",
     body: {
       name: "Dooshima Akaahan",
       email: "dooshima@asms.test",
-      otpCode: otp2Req.data.devOtp,
       phone: "08059876543",
       ward: "Ikov",
       community: "Ikov",
@@ -651,17 +607,18 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.ok(deliveriesRes.data.deliveries.some((d) => d.channel === "sms" && d.subject.includes("Profile registered")));
   assert.ok(deliveriesRes.data.deliveries.some((d) => d.channel === "sms" && d.subject.includes("NPK 15-15-15 Fertiliser")));
 
-  const fakeEmailOtp = await api("/api/farmers/register/request-otp", {
+  const noEmailProviderRequest = await api("/api/farmers/register/request-otp", {
     method: "POST",
     body: { name: "Fake Domain Farmer", email: "farmer@mailinator.com", phone: "08039990001" },
   });
-  assert.equal(fakeEmailOtp.status, 400);
+  assert.equal(noEmailProviderRequest.status, 200);
+  assert.equal(noEmailProviderRequest.data.emailOtpRequired, false);
 
-  const exampleEmailOtp = await api("/api/farmers/register/request-otp", {
+  const invalidEmailRequest = await api("/api/farmers/register/request-otp", {
     method: "POST",
-    body: { name: "Example Farmer", email: "farmer@example.com", phone: "08039990002" },
+    body: { name: "Invalid Email Farmer", email: "not-an-email", phone: "08039990002" },
   });
-  assert.equal(exampleEmailOtp.status, 400);
+  assert.equal(invalidEmailRequest.status, 400);
 
   const coop1 = await api("/api/admin/cooperatives", {
     method: "POST",
@@ -715,13 +672,16 @@ test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, in
   assert.ok(auditRes.data.entries.some((l) => l.action === "CREATE_COOPERATIVE"));
 });
 
-test("local farmer registration can complete without requesting or submitting an OTP", async () => {
-  const previousSetting = process.env.ASMS_DISABLE_EMAIL_OTP;
-  process.env.ASMS_DISABLE_EMAIL_OTP = "true";
+test("farmer registration works in production without an email provider or OTP", async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const providerKeys = ["RESEND_API_KEY", "BREVO_API_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASS"];
+  const previousProviderSettings = Object.fromEntries(providerKeys.map((key) => [key, process.env[key]]));
+  process.env.NODE_ENV = "production";
+  for (const key of providerKeys) delete process.env[key];
   try {
     const otpRequest = await api("/api/farmers/register/request-otp", {
       method: "POST",
-      body: { name: "Local Farmer", email: "local.farmer@asms.test", phone: "08075550001" },
+      body: { name: "Farmer Without Mail", email: "farmer@mailinator.com", phone: "08075550001" },
     });
     assert.equal(otpRequest.status, 200);
     assert.equal(otpRequest.data.emailOtpRequired, false);
@@ -729,8 +689,8 @@ test("local farmer registration can complete without requesting or submitting an
     const registration = await api("/api/farmers/register", {
       method: "POST",
       body: {
-        name: "Local Farmer",
-        email: "local.farmer@asms.test",
+        name: "Farmer Without Mail",
+        email: "farmer@mailinator.com",
         phone: "08075550001",
         ward: "Lessel",
         community: "Lessel Town",
@@ -744,7 +704,10 @@ test("local farmer registration can complete without requesting or submitting an
     assert.equal(registration.status, 201);
     assert.equal(registration.data.user.role, "farmer");
   } finally {
-    if (previousSetting === undefined) delete process.env.ASMS_DISABLE_EMAIL_OTP;
-    else process.env.ASMS_DISABLE_EMAIL_OTP = previousSetting;
+    process.env.NODE_ENV = previousNodeEnv;
+    for (const [key, value] of Object.entries(previousProviderSettings)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

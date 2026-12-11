@@ -3,7 +3,7 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   computeEvidenceHash,
   db,
@@ -32,12 +32,8 @@ import {
 } from "./passwords.mjs";
 import {
   dispatchChannelNotification,
-  getActiveEmailProvider,
-  isEmailConfigured,
   isSmtpConfigured,
   registerNotificationRoutes,
-  sendRegistrationOtpEmail,
-  verifyEmailDomainHasMx,
 } from "./notifications.mjs";
 import { assertWardAccess, getOfficerScope, registerExtensionRoutes, scanDuplicateCandidatesForFarmer } from "./extensions.mjs";
 import { REGISTRATION_SOURCES, VERIFICATION_STATUSES, findWardByCommunityOrName } from "./ushongoData.mjs";
@@ -623,47 +619,6 @@ app.get("/api/mobile/auth/session", requestUser, requireRole("farmer"), (req, re
   res.json({ user: publicUser(userById.get(req.auth.user_id)) });
 });
 
-function hashEmailOtp(email, code) {
-  return createHash("sha256").update(`${email.trim().toLowerCase()}:${String(code).trim()}`).digest("hex");
-}
-
-function assertValidEmailOtp(email, code) {
-  const normalizedEmail = requiredEmail(email);
-  const cleanCode = typeof code === "string" ? code.trim() : "";
-  if (!/^\d{6}$/.test(cleanCode)) {
-    throw Object.assign(new Error("Enter the 6-digit verification code sent to your email."), { status: 400 });
-  }
-  const otpRow = db.prepare(`
-    SELECT * FROM email_otps
-    WHERE email = ? AND purpose = 'farmer_registration' AND consumed_at IS NULL
-    ORDER BY created_at DESC LIMIT 1
-  `).get(normalizedEmail);
-  if (!otpRow) {
-    throw Object.assign(new Error("Request an email verification code before creating your profile."), { status: 400 });
-  }
-  if (otpRow.expires_at <= Date.now()) {
-    throw Object.assign(new Error("Your email verification code has expired. Request a new code."), { status: 400 });
-  }
-  if (otpRow.attempts >= 5) {
-    throw Object.assign(new Error("Too many invalid verification attempts. Request a new code."), { status: 429 });
-  }
-  const expectedBuf = Buffer.from(otpRow.code_hash, "hex");
-  const actualBuf = Buffer.from(hashEmailOtp(normalizedEmail, cleanCode), "hex");
-  const match = expectedBuf.length === actualBuf.length && timingSafeEqual(expectedBuf, actualBuf);
-  if (!match) {
-    db.prepare("UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?").run(otpRow.id);
-    throw Object.assign(new Error("Invalid email verification code. Check the 6-digit code and try again."), { status: 400 });
-  }
-  return otpRow.id;
-}
-
-function isLocalEmailOtpBypassEnabled(req) {
-  if (process.env.ASMS_DISABLE_EMAIL_OTP?.toLowerCase() !== "true") return false;
-  const remoteAddress = req.socket.remoteAddress || "";
-  const address = remoteAddress.startsWith("::ffff:") ? remoteAddress.slice(7) : remoteAddress;
-  return address === "::1" || address === "127.0.0.1" || address.startsWith("127.");
-}
-
 app.post("/api/farmers/register/request-otp", async (req, res, next) => {
   try {
     if (!enforceLimit(req, res, "register-otp", 8, 15 * 60 * 1000)) return;
@@ -677,59 +632,10 @@ app.post("/api/farmers/register/request-otp", async (req, res, next) => {
         return res.status(409).json({ error: "An account already uses that phone number." });
       }
     }
-
-    if (isLocalEmailOtpBypassEnabled(req)) {
-      return res.json({
-        ok: true,
-        emailOtpRequired: false,
-        message: "Email verification is disabled for local registration.",
-      });
-    }
-
-    await verifyEmailDomainHasMx(email);
-
-    if (process.env.NODE_ENV !== "test" && !isEmailConfigured()) {
-      return res.status(503).json({
-        error: "Real email verification is required, but no email delivery service is configured on the server yet (set RESEND_API_KEY, BREVO_API_KEY, or SMTP credentials in environment variables).",
-        emailProviderMissing: true,
-      });
-    }
-
-    const code = String(randomInt(100000, 1000000));
-    const otpId = `OTP-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const now = new Date().toISOString();
-    const expiresAt = Date.now() + 10 * 60 * 1000;
-
-    db.transaction(() => {
-      db.prepare("UPDATE email_otps SET consumed_at = ? WHERE email = ? AND purpose = 'farmer_registration' AND consumed_at IS NULL")
-        .run(now, email);
-      db.prepare(`
-        INSERT INTO email_otps (id, email, purpose, code_hash, attempts, expires_at, created_at)
-        VALUES (?, ?, 'farmer_registration', ?, 0, ?, ?)
-      `).run(otpId, email, hashEmailOtp(email, code), expiresAt, now);
-    })();
-
-    const delivery = await sendRegistrationOtpEmail({ email, code, name: req.body?.name });
-    if (delivery.status === "failed") {
-      db.prepare("UPDATE email_otps SET consumed_at = ? WHERE id = ?").run(new Date().toISOString(), otpId);
-      return res.status(502).json({ error: delivery.errorMessage || "Could not send verification email to your address. Check the address and try again." });
-    }
-    if (process.env.NODE_ENV === "test" && delivery.status === "simulated") {
-      return res.json({
-        ok: true,
-        delivery: "simulated",
-        devOtp: code,
-        expiresInMinutes: 10,
-        message: "Test mode OTP generated.",
-      });
-    }
-
     res.json({
       ok: true,
-      delivery: "email",
-      provider: getActiveEmailProvider(),
-      expiresInMinutes: 10,
-      message: `A 6-digit verification code was sent to ${email}. Check your email app (Inbox or Spam).`,
+      emailOtpRequired: false,
+      message: "Email verification is not required.",
     });
   } catch (error) {
     next(error);
@@ -740,13 +646,7 @@ app.post("/api/farmers/register", async (req, res, next) => {
   try {
     if (!enforceLimit(req, res, "register", 5, 60 * 60 * 1000)) return;
     const email = requiredEmail(req.body?.email);
-    const otpId = isLocalEmailOtpBypassEnabled(req)
-      ? null
-      : assertValidEmailOtp(email, req.body?.otpCode);
     const { user, farmer } = await createFarmerAccount({ ...req.body, email });
-    if (otpId) {
-      db.prepare("UPDATE email_otps SET consumed_at = ? WHERE id = ?").run(new Date().toISOString(), otpId);
-    }
     await startSession(user, res, req);
     pushFarmerNotification(farmer.id, "info", "Welcome to ASMS", `Your Farmer ID is ${farmer.id}. Complete your farm profile and wait for officer verification before applying.`);
     pushStaffNotification("info", "New farmer registered", `${farmer.name} (${farmer.id}) from ${farmer.community} registered on the farmer portal.`, "Farmers");
@@ -756,9 +656,7 @@ app.post("/api/farmers/register", async (req, res, next) => {
       action: "REGISTER_FARMER",
       resource: "Farmer",
       resourceId: farmer.id,
-      detail: otpId
-        ? `Self-registered with verified email (${farmer.community})`
-        : `Self-registered without email verification in local mode (${farmer.community})`,
+      detail: `Self-registered without email verification (${farmer.community})`,
       ipAddress: req.ip,
     });
     res.status(201).json({ user: publicUser(user), farmer });

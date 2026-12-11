@@ -1,5 +1,4 @@
 import nodemailer from "nodemailer";
-import dns from "node:dns/promises";
 import { randomUUID } from "node:crypto";
 import { db, formatDateTime, pushFarmerNotification, recordAudit } from "./database.mjs";
 
@@ -10,88 +9,6 @@ export function formatNigerianE164(phone) {
   if (digits.startsWith("0") && digits.length === 11) return `+234${digits.slice(1)}`;
   if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
   return null;
-}
-
-const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
-  "example.com",
-  "example.org",
-  "example.net",
-  "test.com",
-  "invalid",
-  "localhost",
-  "mailinator.com",
-  "guerrillamail.com",
-  "tempmail.com",
-  "10minutemail.com",
-  "yopmail.com",
-  "trashmail.com",
-  "throwawaymail.com",
-  "fakeinbox.com",
-  "getnada.com",
-  "sharklasers.com",
-]);
-
-function withTimeout(promise, ms) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error("DNS timeout"), { code: "ETIMEOUT" })), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-export async function verifyEmailDomainHasMx(email) {
-  const domain = String(email || "").trim().toLowerCase().split("@")[1] || "";
-  if (!domain || !domain.includes(".") || domain.startsWith(".") || domain.endsWith(".")) {
-    throw Object.assign(new Error("Enter a valid email address with a real domain."), { status: 400 });
-  }
-  if (process.env.NODE_ENV === "test" && domain.endsWith(".test")) {
-    return;
-  }
-  if (
-    DISPOSABLE_OR_FAKE_DOMAINS.has(domain) ||
-    domain.endsWith(".test") ||
-    domain.endsWith(".invalid") ||
-    domain.endsWith(".local") ||
-    domain.endsWith(".example")
-  ) {
-    throw Object.assign(
-      new Error("Disposable, test, or placeholder email addresses cannot be used. Enter your real, active email address."),
-      { status: 400 },
-    );
-  }
-
-  try {
-    const mx = await withTimeout(dns.resolveMx(domain), 3500);
-    if (Array.isArray(mx) && mx.some((record) => record && record.exchange)) {
-      return;
-    }
-    throw Object.assign(new Error("No mail exchange records"), { code: "ENODATA" });
-  } catch (mxErr) {
-    const code = mxErr?.code;
-    if (code === "ETIMEOUT" || code === "EAI_AGAIN") {
-      return;
-    }
-    try {
-      const a4 = await withTimeout(dns.resolve4(domain), 2500);
-      if (Array.isArray(a4) && a4.length > 0) return;
-    } catch {
-      // fall through to IPv6 check
-    }
-    try {
-      const a6 = await withTimeout(dns.resolve6(domain), 2500);
-      if (Array.isArray(a6) && a6.length > 0) return;
-    } catch (aErr) {
-      if (aErr?.code === "ETIMEOUT" || aErr?.code === "EAI_AGAIN") {
-        return;
-      }
-    }
-    throw Object.assign(
-      new Error(`The domain "${domain}" does not appear to have an active email server. Enter a real email address (e.g. Gmail, Yahoo, or Outlook).`),
-      { status: 400 },
-    );
-  }
 }
 
 export function isSmtpConfigured() {
@@ -412,75 +329,6 @@ export async function dispatchChannelNotification({
     now,
     now,
   );
-
-  return { id, status, providerRef, errorMessage };
-}
-
-function escapeHtml(text) {
-  return String(text || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-export async function sendRegistrationOtpEmail({ email, code, name }) {
-  const id = `DLV-${randomUUID().slice(0, 8).toUpperCase()}`;
-  const now = new Date().toISOString();
-  const safeName = (name && String(name).trim()) || "Farmer";
-  const subject = "Your ASMS Farmer Registration Verification Code";
-  const textBody = [
-    `Hello ${safeName},`,
-    "",
-    `Your ASMS Ushongo LGA registration verification code (OTP) is: ${code}`,
-    "",
-    "This code expires in 10 minutes. Enter it on the Farmer Portal registration form to verify that your email address is active and complete your account.",
-    "If you did not request this registration, please ignore this email.",
-  ].join("\n");
-
-  const htmlBody = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #f8faf7; border: 1px solid #d5e3cf; border-radius: 12px; color: #1d2b22;">
-      <p style="margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #246b45;">ASMS · Ushongo LGA, Benue State</p>
-      <h2 style="margin: 0 0 12px; font-size: 20px; color: #153c28;">Verify your email address</h2>
-      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.55;">Hello ${escapeHtml(safeName)},</p>
-      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.55;">Use the 6-digit verification code below to confirm your email address and finish creating your ASMS Farmer Profile:</p>
-      <div style="margin: 18px 0; padding: 16px; background: #ffffff; border: 2px solid #246b45; border-radius: 10px; text-align: center;">
-        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 30px; font-weight: 800; letter-spacing: 8px; color: #153c28;">${escapeHtml(code)}</span>
-      </div>
-      <p style="margin: 0 0 10px; font-size: 13px; color: #4a5d50;">This code expires in <strong>10 minutes</strong>.</p>
-      <p style="margin: 0; font-size: 12px; color: #6a7b6f;">If you did not try to register on the ASMS Farmer Portal, you can safely ignore this email.</p>
-    </div>
-  `.trim();
-
-  let status = "simulated";
-  let providerRef = null;
-  let errorMessage = null;
-
-  const isTestAddress = process.env.NODE_ENV === "test" && String(email || "").toLowerCase().endsWith(".test");
-  if (isTestAddress || !isEmailConfigured()) {
-    status = "simulated";
-    errorMessage = isTestAddress
-      ? "Test domain (.test) skipped external email delivery."
-      : "Email credentials are not configured; OTP delivery simulated in test mode.";
-  } else {
-    try {
-      providerRef = await sendEmailViaActiveProvider({
-        to: email,
-        subject: `[ASMS Ushongo] ${subject}`,
-        text: textBody,
-        html: htmlBody,
-      });
-      status = "sent";
-    } catch (error) {
-      status = "failed";
-      errorMessage = error instanceof Error ? error.message.slice(0, 240) : "OTP email delivery failed.";
-    }
-  }
-
-  db.prepare(`
-    INSERT INTO notification_deliveries (id, farmer_id, recipient, channel, template_type, subject, body, status, provider_ref, error_message, attempts, created_at, updated_at)
-    VALUES (?, NULL, ?, 'email', 'registration_otp', ?, ?, ?, ?, ?, 1, ?, ?)
-  `).run(id, email, subject, "6-digit registration OTP dispatched (code redacted in log).", status, providerRef, errorMessage, now, now);
 
   return { id, status, providerRef, errorMessage };
 }

@@ -572,7 +572,7 @@ function WelcomePanel({ onModeChange }: { onModeChange: (mode: EntryMode) => voi
         <span className="portal-card-icon"><UserRound size={19} /></span>
         <span className="portal-eyebrow">FARMER PORTAL ACCESS</span>
         <h2>Sign in or register</h2>
-        <p>Access your farmer profile, applications, and allocations—or create a new account with email verification.</p>
+        <p>Access your farmer profile, applications, and allocations—or create a new account.</p>
       </div>
       <div className="portal-access-options">
         <button className="portal-primary-action" onClick={() => onModeChange("sign-in")}><span><strong>Sign in</strong><small>Use your email or Farmer ID and password</small></span><ArrowRight size={18} /></button>
@@ -633,19 +633,9 @@ function RegistrationForm({ wards, cooperatives, onSignedIn, onModeChange }: {
   onModeChange: (mode: EntryMode) => void;
 }) {
   const [form, setForm] = useState<FarmerFormData>(blankFarmer);
-  const [step, setStep] = useState<"details" | "otp">("details");
-  const [otpCode, setOtpCode] = useState("");
-  const [otpMessage, setOtpMessage] = useState("");
-  const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState("");
   const update = (key: keyof FarmerFormData, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [resendCooldown]);
 
   const validateDetails = (): string | null => {
     const crops = form.crops.split(",").map((crop) => crop.trim()).filter(Boolean);
@@ -666,7 +656,7 @@ function RegistrationForm({ wards, cooperatives, onSignedIn, onModeChange }: {
     return null;
   };
 
-  const submitRegistration = async (emailOtp?: string) => {
+  const submitRegistration = async () => {
     const crops = form.crops.split(",").map((crop) => crop.trim()).filter(Boolean);
     setError("");
     setBusy(true);
@@ -676,7 +666,6 @@ function RegistrationForm({ wards, cooperatives, onSignedIn, onModeChange }: {
         body: JSON.stringify({
           name: form.name,
           email: form.email.trim().toLowerCase(),
-          ...(emailOtp ? { otpCode: emailOtp } : {}),
           phone: form.phone,
           ward: form.ward,
           community: form.community,
@@ -698,32 +687,6 @@ function RegistrationForm({ wards, cooperatives, onSignedIn, onModeChange }: {
     }
   };
 
-  const requestEmailOtp = async () => {
-    setError("");
-    setBusy(true);
-    try {
-      const result = await apiRequest<{ ok: boolean; emailOtpRequired?: boolean; delivery?: string; message: string }>("/api/farmers/register/request-otp", {
-        method: "POST",
-        body: JSON.stringify({
-          name: form.name.trim(),
-          email: form.email.trim().toLowerCase(),
-          phone: form.phone.trim(),
-        }),
-      });
-      if (result.emailOtpRequired === false) {
-        await submitRegistration();
-        return;
-      }
-      setOtpMessage(result.message || `A 6-digit verification code was sent to ${form.email.trim().toLowerCase()}. Check your email app (Inbox or Spam).`);
-      setResendCooldown(45);
-      setStep("otp");
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not send email verification code.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleDetailsSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -732,75 +695,8 @@ function RegistrationForm({ wards, cooperatives, onSignedIn, onModeChange }: {
       setError(validationError);
       return;
     }
-    await requestEmailOtp();
+    await submitRegistration();
   };
-
-  const handleCompleteRegistration = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy) return;
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      setError("Enter the 6-digit OTP code sent to your email address.");
-      return;
-    }
-    await submitRegistration(otpCode.trim());
-  };
-
-  if (step === "otp") {
-    return (
-      <>
-        <div className="portal-card-heading">
-          <span className="portal-card-icon"><ShieldCheck size={19} /></span>
-          <span className="portal-eyebrow">EMAIL VERIFICATION (STEP 2 OF 2)</span>
-          <h2>Verify your email</h2>
-          <p>{otpMessage || `Enter the 6-digit OTP sent to ${form.email.trim().toLowerCase()}.`}</p>
-        </div>
-        <form className="portal-form" onSubmit={(e) => void handleCompleteRegistration(e)} noValidate>
-          <div className="portal-form-note">
-            <ShieldCheck size={15} />
-            <span>Open your email app for <strong>{form.email.trim().toLowerCase()}</strong> (check Inbox or Spam/Promotions). This code expires in 10 minutes.</span>
-          </div>
-          <label>
-            6-digit Email OTP
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              className="portal-otp-input"
-              value={otpCode}
-              onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="000000"
-            />
-          </label>
-          {error && <div className="portal-form-error" role="alert">{error}</div>}
-          <button className="portal-primary-submit" type="submit" disabled={busy}>
-            {busy ? "Verifying & creating profile..." : "Verify OTP & create farmer profile"} <ArrowRight size={16} />
-          </button>
-          <div className="portal-otp-actions">
-            <button
-              type="button"
-              className="portal-cancel-button"
-              disabled={busy}
-              onClick={() => {
-                setStep("details");
-                setError("");
-              }}
-            >
-              Edit details
-            </button>
-            <button
-              type="button"
-              className="portal-text-button"
-              disabled={busy || resendCooldown > 0}
-              onClick={() => void requestEmailOtp()}
-            >
-              {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : "Resend OTP code"}
-            </button>
-          </div>
-        </form>
-        <p className="portal-form-switch">Already registered? <button type="button" onClick={() => onModeChange("sign-in")}>Sign in</button></p>
-      </>
-    );
-  }
 
   return (
     <>
@@ -855,7 +751,7 @@ function RegistrationForm({ wards, cooperatives, onSignedIn, onModeChange }: {
           </div>
         )}
         <div className="portal-form-note"><ShieldCheck size={15} /><span>Your profile starts as <strong>Not verified</strong> until an authorized field officer confirms your record.</span></div>
-        <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Processing registration..." : "Continue registration"} <ArrowRight size={16} /></button>
+        <button className="portal-primary-submit" type="submit" disabled={busy}>{busy ? "Creating profile..." : "Create farmer profile"} <ArrowRight size={16} /></button>
       </form>
       <p className="portal-form-switch">Already registered? <button type="button" onClick={() => onModeChange("sign-in")}>Sign in</button></p>
     </>

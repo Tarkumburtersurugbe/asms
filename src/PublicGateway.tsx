@@ -481,7 +481,7 @@ export default function PublicGateway({
               <div className="gw-section-head">
                 <p className="gw-kicker-dark">Who ASMS Serves</p>
                 <h2>Clear Entry Points for Every Stakeholder</h2>
-                <p>Whether registering online with email verification or assisted by a ward field officer, every workflow connects to one accountable LGA record.</p>
+                <p>Whether registering online or assisted by a ward field officer, every workflow connects to one accountable LGA record.</p>
               </div>
 
               <div className="gw-pathways-grid">
@@ -608,7 +608,7 @@ export default function PublicGateway({
               </div>
               <div className="gw-info-box">
                 <h3><ClipboardCheck size={16} /> Dual Digital &amp; Assisted Access</h3>
-                <p>Farmers with smartphones can self-register via email OTP and track applications online, while ward field officers and cooperatives assist farmers with limited connectivity and reach them via SMS.</p>
+                <p>Farmers with smartphones can self-register and track applications online, while ward field officers and cooperatives assist farmers with limited connectivity and reach them via SMS.</p>
               </div>
             </div>
           </div>
