@@ -30,3 +30,5 @@ npm test
 ```
 
 `npm run dev` serves both the Vite frontend and Express API on port `3000`. `npm start` serves the built production bundle (`dist/`) alongside `/api`. Do not expose this development setup directly without an HTTPS reverse proxy, backups, and operational hardening.
+
+For a single Render web service, use `npm run build` as the build command and `npm start` as the start command; the frontend and `/api` then share the same origin. If the frontend is deployed separately from the API, set `VITE_ASMS_API_URL` on the frontend service to the API's public origin (for example, `https://asms-api.onrender.com`) and set `ASMS_WEB_ORIGINS` on the API service to the frontend's exact origin (for example, `https://asms.onrender.com`). The `VITE_` value is embedded during the frontend build, so redeploy after changing it.

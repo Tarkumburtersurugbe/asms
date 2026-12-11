@@ -66,10 +66,12 @@ const mobileOrigins = process.env.NODE_ENV === "production"
 
 app.use("/api", (req, res, next) => {
   const origin = req.get("origin");
-  if (origin && mobileOrigins.has(origin)) {
+  const isAllowedCrossOrigin = origin && (webOrigins.has(origin) || mobileOrigins.has(origin));
+  if (isAllowedCrossOrigin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
     if (req.method === "OPTIONS") return res.sendStatus(204);
   }

@@ -19,7 +19,7 @@ import {
   InventoryAndSuppliersPanel,
   MarketplaceModerationPanel,
 } from "./AdminExtensions";
-import { apiRequest, type AuthUser, isAuthUser } from "./auth";
+import { apiRequest, apiUrl, type AuthUser, isAuthUser } from "./auth";
 import { AuthLoading, ChangePasswordScreen, RoleDenied, StaffSignIn } from "./AuthScreens";
 import { PasswordInput } from "./PasswordInput";
 import { downloadCsv } from "./localState";
@@ -1672,7 +1672,7 @@ function formatBytes(bytes?: number): string {
 
 async function downloadProtectedUpload(id: string, fallbackName: string, onToast: (msg: string) => void) {
   try {
-    const response = await fetch(`/api/uploads/${encodeURIComponent(id)}/download`, { credentials: "same-origin" });
+    const response = await fetch(apiUrl(`/api/uploads/${encodeURIComponent(id)}/download`), { credentials: "include" });
     if (!response.ok) {
       const body = await response.json().catch(() => ({ error: "File download failed." }));
       throw new Error(body.error || "File download failed.");

@@ -39,7 +39,7 @@ import type {
   WardMeta,
 } from "./data";
 import type { AuthUser } from "./auth";
-import { apiRequest, isAuthUser } from "./auth";
+import { apiRequest, apiUrl, isAuthUser } from "./auth";
 import { PasswordInput } from "./PasswordInput";
 
 type PortalPage =
@@ -357,7 +357,7 @@ export default function FarmerPortal({
   const downloadAttachment = async (upload: UploadItem) => {
     setErrorNotice("");
     try {
-      const response = await fetch(`/api/uploads/${encodeURIComponent(upload.id)}/download`, { credentials: "same-origin" });
+      const response = await fetch(apiUrl(`/api/uploads/${encodeURIComponent(upload.id)}/download`), { credentials: "include" });
       if (!response.ok) {
         const body = await response.json().catch(() => ({ error: "File download failed." }));
         throw new Error(body.error || "File download failed.");

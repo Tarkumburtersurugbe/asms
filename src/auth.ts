@@ -11,6 +11,12 @@ export type AuthUser = {
   farmer: Farmer | null;
 };
 
+const apiBaseUrl = import.meta.env.VITE_ASMS_API_URL?.trim().replace(/\/+$/, "");
+
+export function apiUrl(url: string): string {
+  return new URL(url, apiBaseUrl ? `${apiBaseUrl}/` : window.location.origin).toString();
+}
+
 export async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
@@ -22,7 +28,7 @@ export async function apiRequest<T>(url: string, init: RequestInit = {}): Promis
   const maxAttempts = isSafeRead ? 3 : 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const response = await fetch(url, { ...init, headers, credentials: "same-origin" });
+    const response = await fetch(apiUrl(url), { ...init, headers, credentials: "include" });
     const rawText = await response.text();
     const trimmed = rawText.trim();
 

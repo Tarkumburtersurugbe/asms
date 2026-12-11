@@ -8,6 +8,7 @@ import test, { after, before } from "node:test";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "asms-api-test-"));
 process.env.ASMS_DB_PATH = path.join(tempDir, "asms-test.sqlite");
 process.env.NODE_ENV = "test";
+process.env.ASMS_WEB_ORIGINS = "https://asms-frontend.onrender.com";
 
 const legacyDb = new Database(process.env.ASMS_DB_PATH);
 legacyDb.exec(`
@@ -106,6 +107,25 @@ test("migrates existing notification deliveries to the current schema", () => {
   } finally {
     migratedDb.close();
   }
+});
+
+test("allows credentialed API requests from the configured web origin", async () => {
+  const response = await fetch(`${baseUrl}/api/auth/session`, {
+    headers: { Origin: "https://asms-frontend.onrender.com" },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://asms-frontend.onrender.com");
+  assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+
+  const preflight = await fetch(`${baseUrl}/api/auth/setup-admin`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://asms-frontend.onrender.com",
+      "Access-Control-Request-Method": "POST",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://asms-frontend.onrender.com");
 });
 
 test("ASMS end-to-end acceptance workflows (registration, verification, RBAC, inventory, allocations, collections, analytics & marketplace)", async () => {
