@@ -160,6 +160,12 @@ function App() {
     setLoading(true);
     setLoadError("");
     try {
+      const sessionCheck = await apiRequest<{ user: AuthUser | null }>("/api/auth/session");
+      if (!sessionCheck.user || !["admin", "staff"].includes(sessionCheck.user.role)) {
+        setAuthUser(null);
+        setData(emptyData);
+        return;
+      }
       const isAdmin = role === "admin";
       const [fR, aR, pR, sR, bR, dR, buR, coR, nR, upR, bcR, stR, auR] = await Promise.allSettled([
         apiRequest<{ farmers: Farmer[] }>("/api/admin/farmers"),
@@ -222,10 +228,10 @@ function App() {
 
   useEffect(() => { void refreshAuth(); void loadMetaLocations(); }, [loadMetaLocations]);
   useEffect(() => {
-    if (authUser && ["admin", "staff"].includes(authUser.role) && workspace === "admin") {
+    if (!authLoading && authUser && ["admin", "staff"].includes(authUser.role) && workspace === "admin") {
       void loadAllData(authUser.role);
     }
-  }, [authUser?.id, authUser?.role, workspace, loadAllData]);
+  }, [authLoading, authUser?.id, authUser?.role, workspace, loadAllData]);
 
   useEffect(() => {
     const h = () => setWorkspace(resolveWorkspaceFromPath(window.location.pathname));
