@@ -18,7 +18,11 @@
       "destination": "/api/server"
     },
     {
-      "source": "/((?!api(?:/|$)|assets/|favicon\\.ico).*)",
+      "source": "/favicon.ico",
+      "destination": "/favicon.svg"
+    },
+    {
+      "source": "/((?!api(?:/|$)|assets/|favicon\\.(?:ico|svg)$).*)",
       "destination": "/index.html"
     }
   ]
